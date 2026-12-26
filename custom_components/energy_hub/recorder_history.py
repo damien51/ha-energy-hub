@@ -239,6 +239,9 @@ async def async_read_meter_statistics(hass: HomeAssistant, history: History, ins
         statistics_during_period,
     )
 
+    history.supplier_only = {
+        kind for kind in inst.meter_statistics if not inst.roles.get(METERS[kind]) and not inst.more_meters.get(kind)
+    }
     wanted = {s for kinds in (inst.meter_statistics, inst.meter_costs) for ids in kinds.values() for s in ids}
     if not wanted:
         history.meter_days, history.meter_costs = {}, {}

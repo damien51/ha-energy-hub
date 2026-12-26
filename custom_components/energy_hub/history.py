@@ -241,7 +241,11 @@ def recorder_days(
 
 def meter_used(history: History, kind: str, key: str) -> float | None:
     """The water or gas used that day: by the meters read live and by those a supplier only gives statistics of."""
-    parts = [(history.days.get(key) or {}).get(kind), history.meter_days.get(kind, {}).get(key)]
+    supplier = history.meter_days.get(kind, {}).get(key)
+    if supplier is not None and kind in history.supplier_only:
+        # A previous live meter may still have readings or gap estimates for this day.
+        return supplier
+    parts = [(history.days.get(key) or {}).get(kind), supplier]
     known = [p for p in (*parts, history.meter_gaps.get(kind, {}).get(key)) if p is not None]
     return sum(known) if known else None
 
@@ -263,6 +267,8 @@ class History:
     indexes: dict[str, float] = field(default_factory=dict)
     # Daily use of the meters without an entity (statistics a supplier's integration imports): {kind: {day: used}}.
     meter_days: dict[str, dict[str, float]] = field(default_factory=dict)
+    # Derived from the current installation, never persisted.
+    supplier_only: set[str] = field(default_factory=set)
     # What these meters cost each day, as the supplier's integration counts it: {kind: {day: cost}}.
     meter_costs: dict[str, dict[str, float]] = field(default_factory=dict)
     # When each index was read, and what was used over the days it was not, shared between them: {kind: {day: used}}.
