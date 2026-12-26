@@ -494,6 +494,20 @@ async def test_the_statistics_of_the_supplier_are_read(hass: HomeAssistant):
         {"water": {day: 1.4}},
     )
     assert _meters_payload(inst) == [{"kind": "water", "name": "Water of the house", "how": "daily_cost"}]
+    # After switching from a live meter, use the supplier even on zero-use days.
+    previous = (midnight.date() - timedelta(days=1)).isoformat()
+    history.days = {day: {"water": 0.751}, previous: {"water": 0.352}}
+    history.meter_gaps = {"water": {day: 0.1}}
+    assert meter_used(history, "water", day) == 0.3
+    assert meter_used(history, "water", previous) == 0.352
+    history.meter_days["water"][day] = 0.0
+    assert meter_used(history, "water", day) == 0.0
+
+    # A separate active live meter still contributes alongside supplier readings.
+    inst.roles["water_meter"] = "sensor.other"
+    with patch("homeassistant.components.recorder.get_instance", return_value=_Recorder()):
+        await recorder_history.async_read_meter_statistics(hass, history, inst)
+    assert meter_used(history, "water", day) == pytest.approx(1.151)
 
 
 async def test_the_days_before_the_history_are_read_when_asked(hass: HomeAssistant):
