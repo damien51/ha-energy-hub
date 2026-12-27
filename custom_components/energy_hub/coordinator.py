@@ -428,8 +428,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_save(self) -> None:
         if not self.demo:
             await self.store.async_save(self.history.to_json())
-            if self.tracker.journal.last_id or self.tracker.journal.counts or self.tracker.has_checkpoint:
-                await self.tracker.async_save()
+            await self.tracker.async_save()
 
     @callback
     def _data_to_save(self) -> dict[str, Any]:

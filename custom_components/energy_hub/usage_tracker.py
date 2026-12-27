@@ -78,6 +78,11 @@ class Appliance:
     ready: float | None = None
 
 
+def cycles_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """The cycles going on, apart from the journal: written every minute, while the journal only grows."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.cycles.{entry_id}", private=True)
+
+
 def usages_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.usages.{entry_id}", private=True)
 
@@ -90,6 +95,7 @@ class UsageTracker:
         self.journal = Journal()
         entry_id = coordinator.config_entry.entry_id
         self.store = usages_store(hass, entry_id)
+        self.cycles_store = cycles_store(hass, entry_id)
         self.appliances: dict[str, Appliance] = {}
         self._pending_cycles: dict[str, dict[str, Any]] = {}
         self._save_due: float | None = None
@@ -108,11 +114,22 @@ class UsageTracker:
 
     # ---- life
     async def async_load(self) -> None:
-        data = await self.store.async_load() or {}
-        self.journal = Journal.from_json(data)
-        if self.enabled and isinstance(data.get("cycles"), dict):
-            self._pending_cycles = data["cycles"]
+        self.journal = Journal.from_json(await self.store.async_load())
+        if self.enabled and isinstance(saved := await self.cycles_store.async_load(), dict):
+            self._pending_cycles = {k: v for k, v in saved.items() if isinstance(v, dict) and not self._recorded(k, v)}
         self._listen()
+
+    def _recorded(self, key: str, saved: dict[str, Any]) -> bool:
+        """Whether the journal already has this cycle: Home Assistant stopped between the two writes."""
+        detector = saved.get("detector") or {}
+        start, active = detector.get("start"), detector.get("active")
+        if not isinstance(start, int | float) or not isinstance(active, int | float):
+            return True
+        return any(
+            e["start"] <= round(start) and e["end"] >= round(active)
+            for e in self.journal.events[-50:]
+            if e.get("key") == key or (e["kind"] == "meal" and saved.get("kind") == "cooking")
+        )
 
     @property
     def has_checkpoint(self) -> bool:
@@ -120,28 +137,30 @@ class UsageTracker:
 
     @callback
     def _snapshot(self) -> dict[str, Any]:
-        """One atomic journal snapshot: a cycle is either pending or completed, never both."""
+        """The cycles going on, and those of before the restart whose plug was not found again yet."""
         self._save_due = None
         self._checkpoint_dirty = False
-        data = self.journal.to_json()
-        if self.enabled:
-            data["cycles"] = {
-                key: {
-                    "power": a.source.power,
-                    "energy": a.source.energy,
-                    "kind": a.kind,
-                    "detector": a.cycles.checkpoint(),
-                    "litres": a.litres,
-                    "level": a.level,
-                    "points": a.trace.points.copy(),
-                }
-                for key, a in self.appliances.items()
-                if a.cycles.running
+        if not self.enabled:
+            return {}
+        return self._pending_cycles | {
+            key: {
+                "power": a.source.power,
+                "energy": a.source.energy,
+                "kind": a.kind,
+                "detector": a.cycles.checkpoint(),
+                "litres": a.litres,
+                "level": a.level,
+                "points": a.trace.points.copy(),
             }
-        return data
+            for key, a in self.appliances.items()
+            if a.cycles.running
+        }
 
     async def async_save(self) -> None:
-        await self.store.async_save(self._snapshot())
+        if self.journal.last_id or self.journal.counts:
+            await self.store.async_save(self.journal.to_json())
+        if self.has_checkpoint:
+            await self.cycles_store.async_save(self._snapshot())
 
     @callback
     def stop(self) -> None:
@@ -155,7 +174,7 @@ class UsageTracker:
         if self.enabled and not enabled:
             self._pending_cycles.clear()
             self._checkpoint_dirty = True
-            self._save_later(1)
+            self._checkpoint_later(1)
         self.enabled = enabled
         self._changes.clear()
         self._uses, self._check = Recogniser(), Check()
@@ -292,7 +311,7 @@ class UsageTracker:
         cycle = a.cycles.feed(t, kw, price, index, changed_at)
         if self.enabled and (was or a.cycles.running):
             self._checkpoint_dirty = True
-            self._save_later(2 if was != a.cycles.running else CHECKPOINT_DELAY)
+            self._checkpoint_later(2 if was != a.cycles.running else CHECKPOINT_DELAY)
         if a.cycles.running and not was:
             a.litres, a.ready = 0.0, None
             a.trace = Trace()
@@ -317,7 +336,8 @@ class UsageTracker:
                 profile(a.trace.points, cycle.start, cycle.end),
                 a.level,
             )
-            self._save_later()
+            # At once: its checkpoint goes too.
+            self._save_later(2)
 
     def _water(self, t: float) -> None:
         index = self.coordinator.meter_index("water")
@@ -534,12 +554,16 @@ class UsageTracker:
 
     @callback
     def _save_later(self, delay: int = SAVE_DELAY) -> None:
+        self.store.async_delay_save(self.journal.to_json, delay)
+
+    @callback
+    def _checkpoint_later(self, delay: int) -> None:
         # Frequent power updates must not keep pushing the same checkpoint into the future.
         due = time.monotonic() + delay
         if self.coordinator.demo or (self._save_due is not None and self._save_due <= due):
             return
         self._save_due = due
-        self.store.async_delay_save(self._snapshot, delay)
+        self.cycles_store.async_delay_save(self._snapshot, delay)
 
     async def async_clear(self) -> None:
         self.journal = Journal()
@@ -550,3 +574,4 @@ class UsageTracker:
             a.cycles = CycleDetector(a.cycles.quiet)
             a.trace, a.litres, a.level = Trace(), 0.0, None
         await self.store.async_remove()
+        await self.cycles_store.async_remove()

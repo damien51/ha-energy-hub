@@ -200,11 +200,34 @@ async def test_pending_wash_reloads_once_and_only_with_journal_enabled(hass: Hom
         restored.tick(dt_util.utcnow().timestamp())
         (event,) = restored.journal.events
         assert event["start"] == round(start.timestamp())
-        assert not restored._snapshot()["cycles"]
+        assert not restored._snapshot()
         await _at(hass, freezer, start + timedelta(minutes=23), lave_linge=500)
         restored.set_enabled(False)
-        assert "cycles" not in restored._snapshot()
+        assert not restored._snapshot()
         await restored.async_save()
+    finally:
+        restored.stop()
+
+
+async def test_a_cycle_already_in_the_journal_is_not_resumed(hass: HomeAssistant, freezer, entry) -> None:
+    """Home Assistant stopped after the journal was written and before the checkpoint was."""
+    coordinator = entry.runtime_data
+    tracker = coordinator.tracker
+    start = dt_util.utcnow()
+    for minute in range(6):
+        await _at(hass, freezer, start + timedelta(minutes=minute), lave_linge=500 + minute % 2)
+    saved = tracker._snapshot()
+    assert "cycles" not in tracker.journal.to_json()
+    begun = saved["washer"]["detector"]["start"]
+    tracker.journal.add("washing", begun, begun + 300, key="washer", kwh=0.1)
+    await tracker.store.async_save(tracker.journal.to_json())
+    await tracker.cycles_store.async_save(saved)
+    tracker.stop()
+    restored = UsageTracker(hass, coordinator, True)
+    await restored.async_load()
+    restored.watch()
+    try:
+        assert not restored.appliances["washer"].cycles.running
     finally:
         restored.stop()
 

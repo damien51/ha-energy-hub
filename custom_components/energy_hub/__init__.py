@@ -58,7 +58,7 @@ from .meter_days import async_setup_meter_days
 from .simulator import async_setup_simulator
 from .sources import role_entities
 from .surplus_sharing import async_forget
-from .usage_tracker import usages_store
+from .usage_tracker import cycles_store, usages_store
 from .usages_ws import async_setup_usages
 
 _LOGGER = logging.getLogger(__name__)
@@ -149,6 +149,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -
     await async_forget(hass, entry.entry_id)
     await history_store(hass, entry.entry_id).async_remove()
     await usages_store(hass, entry.entry_id).async_remove()
+    await cycles_store(hass, entry.entry_id).async_remove()
 
 
 # What is followed as it changes, without a reload.

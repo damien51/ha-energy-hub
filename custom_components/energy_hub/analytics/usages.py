@@ -68,6 +68,8 @@ class CycleDetector:
     # Counter, time, energy and cost at its last advance. Power estimates after
     # this anchor are replaced, not added, when the plug reports its next delta.
     _anchor: tuple[float, float, float, float] | None = None
+    # The counter before its first advance: somewhere inside a step (up to 1 kWh on some plugs), so it dates nothing.
+    _index: float | None = None
     _price_seconds: float = 0.0
     _resuming: bool = False
 
@@ -152,7 +154,7 @@ class CycleDetector:
             if not active:
                 return None
             self._start, self._kwh, self._eur = t, 0.0, 0.0
-            self._anchor, self._price_seconds, self._price = None, 0.0, price
+            self._anchor, self._index, self._price_seconds, self._price = None, None, 0.0, price
             dt = 0.0
         # Tariffs apply to elapsed time, not just the price at the end of a gap.
         rate = price if price is not None else self._price
@@ -172,7 +174,13 @@ class CycleDetector:
         return None
 
     def _meter(self, t: float, index: float) -> None:
-        if self._anchor is not None:
+        """Replaces the estimate by the counter between two of its advances: only then is what it reads exact, whatever
+        its step. The energy before the first advance and after the last one stays estimated from the power."""
+        if self._anchor is None:
+            before, self._index = self._index, index
+            if before is None or index <= before:
+                return
+        else:
             previous, at, energy, cost = self._anchor
             delta, elapsed = index - previous, t - at
             if delta <= 0 or elapsed <= 0:
