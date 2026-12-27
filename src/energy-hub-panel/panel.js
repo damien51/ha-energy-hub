@@ -2138,6 +2138,7 @@ export class EnergyHubPanel extends HTMLElement {
     const solarFocus = this.shadowRoot.activeElement?.classList?.contains('pv-profile');
     const batteryFocus = this.shadowRoot.activeElement?.classList?.contains('bt-graph');
     const budgetFocus = this.shadowRoot.activeElement?.dataset?.budgetChart;
+    const planFocus = this.shadowRoot.activeElement?.classList?.contains('pl-chart');
     this.shadowRoot.innerHTML = html;
     const sc = this.shadowRoot.querySelector('.scroll');
     sc.scrollTop = top;
@@ -2157,6 +2158,7 @@ export class EnergyHubPanel extends HTMLElement {
     if (solarFocus) this.shadowRoot.querySelector('.pv-profile')?.focus({ preventScroll: true });
     if (batteryFocus) this.shadowRoot.querySelector('.bt-graph')?.focus({ preventScroll: true });
     if (budgetFocus) this.shadowRoot.querySelector(`[data-budget-chart="${budgetFocus}"]`)?.focus({ preventScroll: true });
+    if (planFocus) this.shadowRoot.querySelector('.pl-chart')?.focus({ preventScroll: true });
   }
 
   _bindModules(root) {
