@@ -1601,15 +1601,18 @@ export class EnergyHubPanel extends HTMLElement {
   _settingsTab() {
     const subs = [...(this._hass?.user?.is_admin ? ['modules'] : []), 'sources', 'installation', 'tariffs', 'alerts', 'yaml'];
     const sub = subs.includes(this._sub) ? this._sub : subs[0];
-    const nav = `<div class="subtabs">${subs.map((k) => `<button class="${sub === k ? 'on' : ''}" data-sub="${k}">${ehEsc(this._t(k === 'modules' ? k : `subtabs.${k}`))}</button>`).join('')}<button class="round refresh-inline" data-action="refresh" aria-label="Refresh">${ehIcon('refresh', 16)}</button></div>`;
+    const links = subs.filter(k => sub !== 'modules' || k !== sub).map(k =>
+      `<button class="${sub === k ? 'on' : ''}" data-sub="${k}"${sub === k ? ' aria-current="page"' : ''}>${ehEsc(this._t(k === 'modules' ? k : `subtabs.${k}`))}</button>`).join('');
+    const refresh = `<button class="round refresh-inline" data-action="refresh" aria-label="${this._lang === 'fr' ? 'Actualiser' : 'Refresh'}">${ehIcon('refresh', 16)}</button>`;
     this._snips = [];
-    const body = { sources: this._setSources, modules: this._setModules, installation: this._setInstallation, tariffs: this._setTariffs, alerts: this._setAlerts, yaml: this._setYaml }[sub].call(this);
-    return nav + body;
+    if (sub === 'modules') return this._setModules(links, refresh);
+    const body = { sources: this._setSources, installation: this._setInstallation, tariffs: this._setTariffs, alerts: this._setAlerts, yaml: this._setYaml }[sub].call(this);
+    return `<nav class="subtabs">${links}${refresh}</nav><div class="st-page st-${sub}">${body}</div>`;
   }
 
   // A card per group of tabs, as in System Hub: a switch per module, the order by its handle and the arrows. What is
   // changed waits in `_moduleDraft` until Save.
-  _setModules() {
+  _setModules(links, refresh) {
     const saved = ehModuleLayout(this._data);
     const layout = this._moduleDraft ?? saved;
     const busy = this._savingModules ? ' disabled' : '';
@@ -1628,15 +1631,28 @@ export class EnergyHubPanel extends HTMLElement {
       const label = ehEsc(this._t(`module.${icon}`, { name: this._t(g.key) }));
       return `<button class="grip" data-group="${g.key}" data-step="${step}" title="${label}" aria-label="${label}"${edge ? ' disabled' : busy}>${ehIcon(`arrow-${icon}`, 20)}</button>`;
     };
-    const cards = layout.map((g, i) => `<section class="box modgroup"><div class="modhead"><i>${ehIcon(g.icon, 22)}</i><h3>${ehEsc(this._t(g.key))}</h3>${ordered ? arrow(g, -1, 'up', i === 0) + arrow(g, 1, 'down', i === layout.length - 1) : ''}</div>${g.modules.map(row).join('')}</section>`);
+    const fr = this._lang === 'fr';
+    const total = layout.reduce((sum, g) => sum + g.modules.length, 0);
+    const count = ehModuleChoice(layout).length;
+    const summary = `<section class="box st-summary"><div class="hd"><h3 tabindex="-1">${ehEsc(fr ? 'Modules visibles' : this._t('modules'))}</h3>
+      <span class="st-count" aria-live="polite">${count} ${fr ? 'sur' : '/'} ${total}</span></div><div class="hint">${ehEsc(this._t('modules_hint'))}</div></section>`;
+    const cards = layout.map((g, i) => {
+      const active = g.modules.filter(m => m.on).length;
+      const label = fr ? `${active} actif${active === 1 ? '' : 's'}` : `${active} / ${g.modules.length}`;
+      const controls = ordered ? arrow(g, -1, 'up', i === 0) + arrow(g, 1, 'down', i === layout.length - 1) : '';
+      return `<section class="box modgroup"><div class="modhead"><i style="${ehTint(g.key === 'solar' ? 'var(--sun)' : 'var(--positive)')}">${ehIcon(g.icon, 20)}</i>
+        <h3>${ehEsc(this._t(g.key))}</h3><span class="hint">${label}</span>${controls}</div>${g.modules.map(row).join('')}</section>`;
+    });
     const dirty = order(layout) !== order(saved);
-    const button = (action, label, main) => `<button class="copy ${main ? 'on' : ''}" data-modules="${action}"${busy}>${ehEsc(label)}</button>`;
+    const button = (action, label, main) => `<button class="copy ${main ? 'on' : ''}" data-modules="${action}"${busy}>${ehEsc(label)}${action === 'auto' ? ehIcon('sync', 16) : ''}</button>`;
     const actions = dirty
       ? button('discard', this._t('module.discard')) + button('save', this._t('entities_save'), true)
       : Array.isArray(this._data.panel_modules) ? button('auto', this._t('modules_auto')) : '';
     const status = this._modulesMessage || (dirty ? this._t('module.unsaved') : '');
-    const bar = actions || status ? `<div class="box modbar"><span role="status">${ehEsc(status)}</span>${actions}</div>` : '';
-    return `<div class="hint">${ehEsc(this._t('modules_hint'))}</div><div class="modgrid">${cards.join('')}</div>${bar}`;
+    const bar = dirty ? `<div class="box modbar"><span role="status">${ehEsc(status)}</span>${actions}</div>` : '';
+    const other = `<section class="box st-more"><div class="hd"><h3>${ehEsc(fr ? 'Autres réglages' : this._t('tabs.settings'))}</h3>${refresh}</div>
+      <nav class="subtabs">${links}</nav>${dirty ? '' : actions}${!dirty && status ? `<div role="status" class="hint">${ehEsc(status)}</div>` : ''}</section>`;
+    return `<div class="modgrid"><div class="st-column">${summary}${cards[0]}</div><div class="st-column">${cards.slice(1).join('')}${other}</div></div>${bar}`;
   }
 
   /** Changes the draft of the modules, then redraws; `focus` is the control to give the focus back to. */
@@ -1673,9 +1689,8 @@ export class EnergyHubPanel extends HTMLElement {
 
   _setSources() {
     const d = this._data;
-    let o = this._entitiesBox();
-    o += this._planesBox();
-    o += this._unitsBox();
+    const forms = `${this._entitiesBox()}${this._planesBox()}${this._unitsBox()}`;
+    let o = this._hass?.user?.is_admin ? forms : `<fieldset class="st-readonly" disabled>${forms}</fieldset>`;
     const sugg = d.suggestions || [];
     if (sugg.length) {
       o += this._box(this._t('suggestions'), `${sugg.length}`, sugg.map((s) => `<div class="sugg"><span class="pa sm" style="${ehTint(EH_VIOLET)}">${ehIcon('lightbulb-on-outline', 14)}</span><div class="tt"><div class="a1">${ehEsc(this._t(`suggest.${s.kind}`, { bms: s.bms || '', battery: s.battery || '' }))}</div><div class="t3">${s.correlation != null ? ehEsc(this._t('correlation', { v: this._num(s.correlation, 2) })) : ''}</div></div>${this._snip(s.yaml)}</div>`).join(''));
@@ -1707,15 +1722,32 @@ export class EnergyHubPanel extends HTMLElement {
     if (!roles.length) return '';
     const chosen = e.configured || {};
     const detected = e.roles || {};
-    const rows = roles
-      .map((role) => {
+    const groups = new Map();
+    for (const role of roles) {
+      const group = role.includes('.') ? 'storage' : role.startsWith('pv_') ? 'pv'
+        : /^(tariff_|price_|export_price|ecowatt)/.test(role) ? 'tariff'
+        : role.startsWith('forecast_') ? 'forecast' : /^(irradiance|weather|outdoor_)/.test(role) ? 'weather' : 'meter';
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(role);
+    }
+    // Report the live assignments, never infer availability from an unsaved draft.
+    const states = this._hass?.states;
+    const fr = this._lang === 'fr';
+    const rows = [...groups].map(([group, list]) => {
+      const key = `st-${group}`;
+      const assigned = list.filter(role => detected[role]?.length).length;
+      const fields = list.map(role => {
         const cur = this._entDraft?.[role] ?? (chosen[role] || []).join(', ');
         const auto = detected[role] || [];
         const many = (e.multi || []).includes(role);
         const hint = this._unitHint(role);
-        return `<div class="entrow"><label class="a1">${ehEsc(this._roleLabel(role))}</label><div class="ein"><input class="entin" data-erole="${ehEsc(role)}" aria-label="${ehEsc(this._roleLabel(role))}" value="${ehEsc(cur)}" placeholder="${ehEsc(auto.join(', '))}" spellcheck="false" autocomplete="off">${hint ? `<i class="uhint">${ehEsc(hint)}</i>` : ''}</div><span class="t3">${ehEsc(this._t(many ? 'entities_multi' : 'entities_one'))}</span></div>`;
-      })
-      .join('');
+        const live = auto.filter(id => states?.[id]?.state != null && !['unknown', 'unavailable'].includes(states[id].state)).length;
+        const status = !auto.length || !states || this._data.demo ? '' : `<small class="${live === auto.length ? 'st-ok' : 'st-watch'}">${live}/${auto.length} ${fr ? 'disponible' + (live > 1 ? 's' : '') : 'available'}</small>`;
+        return `<div class="entrow"><div class="a1">${ehEsc(this._roleLabel(role))}${status}</div><div class="ein"><input class="entin" data-erole="${ehEsc(role)}" aria-label="${ehEsc(this._roleLabel(role))}" value="${ehEsc(cur)}" placeholder="${ehEsc(auto.join(', '))}" spellcheck="false" autocomplete="off">${hint ? `<i class="uhint">${ehEsc(hint)}</i>` : ''}</div><span class="t3">${ehEsc(this._t(many ? 'entities_multi' : 'entities_one'))}</span></div>`;
+      }).join('');
+      return `<details class="st-roles" data-ui-open="${key}"${this._uiOpen?.has(key) ? ' open' : ''}><summary>${ehEsc(this._t(`source_role.${group}`))}
+        <span class="hint">${assigned} / ${list.length} ${fr ? 'associé' + (assigned > 1 ? 's' : '') : 'assigned'}</span>${ehIcon('chevron-right', 16)}</summary>${fields}</details>`;
+    }).join('');
     const bar = `<div class="entbar"><button class="copy" data-action="save-entities">${ehIcon('check', 14)} ${ehEsc(this._t('entities_save'))}</button><span class="hint">${ehEsc(this._t('entities_format'))}</span></div>`;
     return this._box(this._t('entities'), this._t('entities_hint'), rows + bar);
   }
@@ -1875,7 +1907,7 @@ export class EnergyHubPanel extends HTMLElement {
         const slots = r.slots.map((v) => `<i style="background:${v == null ? 'var(--divider-color)' : v >= 0.99 ? '#97C459' : v >= 0.5 ? '#EF9F27' : EH_RED}"></i>`).join('');
         const gaps = (r.gaps || []).map(([a, b]) => `${this._time(a)}–${this._time(b)}`).join(', ');
         const age = this._data.ages?.[r.entity];
-        return `<div class="qrow"><div class="qname"><div class="a1">${ehEsc(this._roleLabel(r.role))}</div><code class="t3">${ehEsc(r.entity)}</code></div><div class="qbar">${slots}</div><div class="qval"><b style="color:${r.share >= 0.99 ? EH_GREEN : r.share >= 0.9 ? EH_AMBER : EH_RED}">${this._pct(r.share, 1)}</b><div class="t3">${gaps ? ehEsc(this._t('gaps', { v: gaps })) : age != null ? ehEsc(this._t('last_seen', { v: `${this._num(age, 0)} s` })) : ''}</div></div></div>`;
+        return `<div class="qrow"><div class="qname"><div class="a1">${ehEsc(this._roleLabel(r.role))}</div><code class="t3">${ehEsc(r.entity)}</code></div><div class="qbar">${slots}</div><div class="qval"><b style="${ehPill(r.share >= 0.99 ? 'var(--positive)' : r.share >= 0.9 ? EH_AMBER : EH_RED)}">${this._pct(r.share, 1)}</b><div class="t3">${gaps ? ehEsc(this._t('gaps', { v: gaps })) : age != null ? ehEsc(this._t('last_seen', { v: `${this._num(age, 0)} s` })) : ''}</div></div></div>`;
       })
       .join('');
     return `${rows}<div class="qrow axis"><span></span><div class="qaxis"><span>−24 h</span><span>−12 h</span><span>${ehEsc(this._t('now_short'))}</span></div><span></span></div>`;
@@ -2099,7 +2131,8 @@ export class EnergyHubPanel extends HTMLElement {
   _setYaml() {
     const s = this._settings;
     if (!s?.yaml) return `<div class="hint">${ehEsc(this._t('loading'))}</div>`;
-    return this._box(this._t('yaml'), s.yaml_configured ? this._t('yaml_in_use') : this._t('yaml_detected'), `${this._snip(s.yaml)}<pre>${ehEsc(s.yaml)}</pre>`);
+    return `<section class="box"><div class="hd"><div><h3>${ehEsc(this._t('yaml'))}</h3><span class="hint">${ehEsc(this._t(s.yaml_configured ? 'yaml_in_use' : 'yaml_detected'))}</span></div>
+      ${this._snip(s.yaml)}</div><pre tabindex="0"><code>${ehEsc(s.yaml)}</code></pre></section>`;
   }
 
   // ---------- render
@@ -2341,6 +2374,8 @@ export class EnergyHubPanel extends HTMLElement {
         this._moduleDraft = null;
         this._modulesMessage = '';
         this._render();
+        root.querySelector('.scroll').scrollTop = 0;
+        root.querySelector('.subtabs .on, .st-summary h3')?.focus({ preventScroll: true });
       });
     }
     for (const el of root.querySelectorAll('[data-node]')) {

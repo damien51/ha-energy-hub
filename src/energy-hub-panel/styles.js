@@ -899,8 +899,7 @@ details[data-ui-open] summary{font-size:13px;color:var(--action);cursor:pointer;
 .seg{flex-wrap:wrap;gap:4px}.seg button,.copy,.subtabs button:not(.round){border-radius:10px;min-height:34px;padding:6px 10px;background:var(--soft);border:1px solid transparent;color:var(--muted);font-size:13px;font-weight:500}
 .seg button.on,.subtabs button.on:not(.round),.seg button[data-stat-sync],.copy.on{color:var(--action);background:color-mix(in srgb,var(--action) 11%,var(--surface));border-color:transparent;font-weight:650}
 .seg button[data-stat-sync]{display:inline-flex;align-items:center;gap:6px}
-.modbar,.subtabs{padding:9px 12px;gap:6px}.mod .switch[aria-checked=true]{background:var(--positive)}
-.modgrid .mod{padding-block:12px}.modhead{margin-bottom:10px}.mod .grip{color:var(--muted)}
+.modbar,.subtabs{padding:9px 12px;gap:6px}
 .readout{border-radius:12px;padding:10px}.legend{gap:7px 13px}.chip{line-height:1.4}.heat i{border-radius:4px}
 .scroll button:focus-visible,summary:focus-visible{outline:2px solid var(--action);outline-offset:-2px}
 @container hub (width >= 940px){
@@ -932,6 +931,136 @@ details[data-ui-open] summary{font-size:13px;color:var(--action);cursor:pointer;
   main{padding-inline:calc(8px + var(--ph-l,0px)) calc(8px + var(--ph-r,0px))}.box{padding:12px 10px}.tile{align-items:flex-start;flex-direction:column}
   .mvals b,.kpis.n3 .k2{font-size:15px}.kpis.n3{gap:4px}.kpis.n3 .kpi{padding:6px}
   .ui-diagram .hd{gap:5px}.ui-status{font-size:11px;padding:5px 7px}
+}
+/* Settings: keep the module order from the draft, including when the two groups swap. */
+[data-view=settings]{overflow-wrap:anywhere;--st-blue:#2d81e7}
+:host(.contrast-dark) [data-view=settings],.scroll:has(.banner.dark) [data-view=settings]{--st-blue:#59a6ff}
+.modgrid{align-items:stretch;grid-template-columns:minmax(0,1fr)}
+.st-column,.st-page,.st-readonly{display:flex;flex-direction:column;gap:12px;min-width:0}
+.st-column>.modgroup{display:flex;flex-direction:column;flex:1}
+.modhead{gap:8px;margin-bottom:6px}
+.modhead i{width:34px;height:34px}
+.modhead .grip{width:32px;height:32px;background:var(--soft);color:var(--action)}
+.modhead .grip+.grip{margin-inline-start:-4px}
+.modgrid .mod{flex:1 0 auto;padding-block:13px;gap:9px}
+.modgrid .mod .a1,.st-page .check .a1{font-size:14px}
+.modgrid .mod .t3,.st-page .check .t3{font-size:12px;margin-top:3px;line-height:1.35}
+.modgrid .grip:not(.none):hover:not(:disabled){background:var(--soft);color:var(--action)}
+.mod.off .tt,.st-alerts .check.off .tt{opacity:1;color:var(--muted)}
+.st-summary .hd,.st-more .hd{margin-bottom:9px}
+.st-count{font-size:12px;color:var(--muted);font-weight:550}
+.st-summary .hint{font-size:13px;line-height:1.5}
+.st-more .subtabs{padding:0;border:0;border-radius:0;box-shadow:none}
+.st-more [data-sub]:not(.round){color:var(--action)}
+.st-more button[data-modules=auto]{display:flex;justify-content:space-between;width:100%;margin-top:12px;border:0;border-top:1px solid var(--edge);background:none;border-radius:0;padding:12px 0 0;color:var(--action)}
+.st-more [role=status]{margin-top:8px}
+.box.modbar{position:sticky;bottom:8px;z-index:2;border-color:var(--st-blue);box-shadow:0 3px 18px #122e4b21}
+[data-view=settings] .switch{width:42px;height:24px;border-radius:16px;background:color-mix(in srgb,var(--muted) 40%,var(--surface))}
+[data-view=settings] .switch:before{content:'';position:absolute;inset:-9px 0}
+[data-view=settings] .switch:after{width:20px;height:20px}
+[data-view=settings] .switch[aria-checked=true]{background:var(--st-blue)}
+[data-view=settings] .switch[aria-checked=true]:after{inset-inline-start:20px}
+[data-view=settings] .switch:focus-visible{outline-offset:3px}
+[data-view=settings] .subtabs button:not(.round){white-space:normal;overflow-wrap:normal}
+[data-view=settings] .refresh-inline{color:var(--action)}
+[data-view=settings] .copy{color:var(--action);justify-content:center;min-height:36px}
+[data-view=settings] .copy:not(:disabled):hover,[data-view=settings] [data-sub]:hover{border-color:var(--action);background:var(--soft)}
+[data-view=settings] :is(.copy.on,.hsgrid .copy,[data-action^=save-]){background:var(--action);color:var(--surface);font-weight:600}
+[data-view=settings] :is(.copy.on,.hsgrid .copy,[data-action^=save-]):not(:disabled):hover{background:color-mix(in srgb,var(--action) 85%,var(--ink))}
+.st-page .box,.st-page .qname,.st-page .qbar,.st-page .qaxis,.st-page .qval{min-width:0}
+.st-page .check,.st-page .qrow,.st-page .sugg{padding-block:11px}
+.st-page .check:last-child{padding-bottom:3px}
+.st-page .roles{color:var(--ink)}
+.st-page .roles td{font-size:13px;padding:9px 4px;white-space:normal}
+.st-page .roles td:last-child{text-align:end;font-weight:550}
+.st-page .roles td:first-child,.st-page .roles code{color:var(--muted);font-weight:400}
+.st-page code{font-size:12px}
+.st-readonly{border:none;margin:0;padding:0}
+.st-page .entin{border-radius:9px;background:var(--soft);min-height:36px;font-size:13px;box-sizing:border-box}
+.st-page .entin:focus{outline-color:var(--action)}
+.st-page .entin:disabled{opacity:1;color:var(--muted);cursor:default;border-style:dashed}
+.st-page .entin::placeholder{color:var(--muted);opacity:.85}
+.st-roles+.st-roles{border-top:1px solid var(--edge)}
+.st-roles[data-ui-open] summary{display:flex;align-items:center;gap:10px;list-style:none;padding:12px 0;color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
+.st-roles summary::-webkit-details-marker{display:none}
+.st-roles summary .hint{margin-inline-start:auto;font-weight:400}
+.st-roles summary .ic{color:var(--action)}
+.st-roles[open] summary .ic{transform:rotate(90deg)}
+.st-roles .entrow{grid-template-columns:minmax(135px,22%) minmax(0,1fr) 100px;padding:6px 0 10px;align-items:start}
+.st-roles small{display:block;font-size:11px;font-weight:500;margin-top:2px}
+.st-ok{color:var(--positive)}.st-watch{color:color-mix(in srgb,var(--sun) 65%,var(--ink))}
+.st-sources .uhint{font-size:11px;margin-top:2px}
+.st-sources .rolehead,.st-sources .subhead{background:var(--soft);padding:8px 10px;border-radius:9px;color:var(--action);font-weight:600}
+.st-sources .qval b{display:inline-block;padding:3px 8px;border-radius:10px;margin-bottom:2px;white-space:nowrap}
+.st-sources .qbar{height:17px}
+.st-sources .urow{border:1px solid var(--edge);border-radius:12px;margin-top:8px;padding:10px}
+.st-sources .ugrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.st-sources .detunit{background:var(--soft);border:0;padding-inline-start:10px;max-width:100%;box-sizing:border-box}
+.st-sources .detunit .copy{padding:6px;min-height:30px}
+.st-installation .ringrow .box{border:0;box-shadow:none;padding:0}
+.st-installation .ringrow .tile{align-items:center}
+.st-installation .ringrow circle+circle{stroke:var(--positive)}
+.st-installation .schema{background:linear-gradient(180deg,var(--soft),var(--surface));border-radius:14px}
+.st-installation .schema .node:focus-visible rect{stroke:var(--action);stroke-width:2.5}
+.st-installation .nodedetail{border-left:3px solid var(--st-blue)}
+.st-tariffs .hsgrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:stretch}
+.st-tariffs .hsgrid>.box{display:flex;flex-direction:column}
+.st-tariffs .hsrow{min-height:48px}
+.st-tariffs .hsin em{font-size:12px;width:32px;white-space:nowrap}
+.st-tariffs .hsgrid .entbar{margin-top:auto;padding-top:10px}
+.st-alerts .check{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto}
+.st-alerts .check .switch{grid-column:4;grid-row:1}
+.st-alerts .check .status{grid-column:3}
+.st-yaml pre{padding:16px;background:#102139;color:#deedff;line-height:1.65;tab-size:2;border-radius:12px;overflow-wrap:normal}
+.st-yaml pre:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+.st-yaml pre code{color:inherit;font-size:13px}
+@container hub (width >= 760px){
+  .modgrid:has(.st-column:nth-child(2)>.modgroup),.st-tariffs,.st-installation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .st-tariffs .hsgrid:has(>:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .st-tariffs>.hsgrid,.st-tariffs>.hint,.st-installation>.ringrow,.st-installation>.box:has(.schema){grid-column:1/-1}
+  .st-installation>.ringrow{grid-template-columns:160px minmax(0,1fr);gap:22px}
+  .st-installation>.ringrow .box{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+  .st-installation>.ringrow .check:nth-child(2){border:0}
+}
+@container hub (width < 760px){
+  .st-column,.modgrid,.st-page,.st-readonly{gap:10px}
+  .modgrid .mod{padding-block:10px;gap:6px}
+  .modgrid .mod .a1,.st-page .check .a1,.st-roles[data-ui-open] summary{font-size:13px}
+  .modgrid .mod .t3,.st-page .check .t3{font-size:11.5px}
+  .st-summary .hint{font-size:12px}
+  .st-roles .entrow{grid-template-columns:minmax(0,1fr) auto;gap:5px}
+  .st-roles .ein{grid-row:2;grid-column:1/-1}
+  .st-sources .ugrid .ufield:has([type=text]){grid-column:1/-1}
+  .st-installation>.ringrow{grid-template-columns:minmax(0,1fr)}
+  .st-installation .ringrow .tile{flex-direction:row;gap:14px;padding:6px}
+  .st-installation .ringrow .tile svg{width:64px;height:64px}
+  .st-page .roles td{font-size:12px}
+}
+@container hub (width < 520px){
+  .box.modgroup{padding:12px}
+  .modhead{gap:6px}.modhead i{width:30px;height:30px}
+  .modhead .grip{width:30px;height:30px}
+  .modgrid .mod .grip{width:30px}
+  .st-more .subtabs{gap:4px}
+  .st-more .subtabs button:not(.round){padding-inline:6px;flex:auto;font-size:11.5px}
+  [data-view=settings]>nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;padding:7px;gap:4px}
+  [data-view=settings]>nav [data-sub]{padding-inline:2px;font-size:12px;overflow-wrap:anywhere}
+  [data-view=settings]>nav .refresh-inline{grid-column:4;grid-row:1/3}
+  .st-alerts .check{grid-template-columns:auto minmax(0,1fr) auto;gap:5px 8px}
+  .st-alerts .check .switch{grid-column:3}
+  .st-alerts .check .status{grid-column:2;grid-row:2;justify-self:start}
+  .st-page :is(.sugg,.ringrow .check){display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px}
+  .st-page :is(.sugg,.ringrow .check) .copy{grid-column:2;justify-self:start}
+  .st-yaml pre{padding:12px}.st-yaml pre code{font-size:12px}
+}
+@container hub (width < 350px){
+  [data-view=settings]>nav{gap:3px;padding:5px}
+  [data-view=settings]>nav [data-sub]{font-size:11px;padding-inline:0}
+}
+@media(max-width:600px){
+  .st-sources .pgrid.ehead{display:grid;align-items:end}
+  .st-sources .pgrid.ehead>span:first-child{display:none}
+  .st-sources .pgrid{gap:5px}
 }
 /* Meters: the dial, its history and the supplier controls stay together. */
 .mc-grid,.mc-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
