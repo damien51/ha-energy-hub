@@ -5,6 +5,7 @@ import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_SCARCE, EH_TEAL, EH_VIOLET, ehEsc,
 import { ehHousehold } from "./home-view.js";
 import { ehSpan } from "./machines-view.js";
 import { ehDisplayName, ehIllustration } from "./usages-view.js";
+import { rcOn } from "./in-place-redraw.js";
 
 const EH_LEVEL = { cheap: 'var(--pl-low)', normal: 'var(--pl-normal)', dear: EH_RED };
 const EH_SUN = '#F2B632';
@@ -151,23 +152,23 @@ const ehBindPlanChart = (p, graph) => {
     if (next !== index) show(next);
   };
   let start;
-  graph.addEventListener('pointerdown', e => {
+  rcOn(graph, 'pointerdown', e => {
     if (!e.isPrimary || e.button !== 0) return;
     start = index;
     graph.setPointerCapture(e.pointerId);
     p._chartPointer = e.pointerId;
     pick(e);
   });
-  graph.addEventListener('pointermove', e => {
+  rcOn(graph, 'pointermove', e => {
     if (e.pointerType === 'mouse' || graph.hasPointerCapture(e.pointerId)) pick(e);
   });
-  graph.addEventListener('pointercancel', e => { if (p._chartPointer === e.pointerId) show(start); });
-  graph.addEventListener('lostpointercapture', e => {
+  rcOn(graph, 'pointercancel', e => { if (p._chartPointer === e.pointerId) show(start); });
+  rcOn(graph, 'lostpointercapture', e => {
     if (p._chartPointer !== e.pointerId) return;
     p._chartPointer = null;
     if (p._renderLater) p._deferRender();
   });
-  graph.addEventListener('keydown', e => {
+  rcOn(graph, 'keydown', e => {
     const i = { Home: 0, End: last, ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, ArrowDown: index - 1 }[e.key];
     if (Number.isInteger(i)) { e.preventDefault(); show(i); }
   });
@@ -316,12 +317,12 @@ export const ehBindPlan = (p, root) => {
     const key = el.dataset.sim;
     if (el.type === 'range') {
       // The figure follows the thumb; the year is replayed once it is let go.
-      el.addEventListener('input', () => {
+      rcOn(el, 'input', () => {
         const v = Number(el.value);
         el.previousElementSibling.querySelector('b').textContent = key === 'kwp' ? p._t('kwp', { v: p._num(v, v % 1 ? 1 : 0) }) : `${p._num(v, 0)} kWh`;
       });
     }
-    el.addEventListener('change', () => {
+    rcOn(el, 'change', () => {
       ehSimState(p)[key] = key === 'offer' ? el.value : Math.max(Number(el.value) || 0, 0);
       if (key === 'cost') p._render();
       else ehLoadSimulation(p);

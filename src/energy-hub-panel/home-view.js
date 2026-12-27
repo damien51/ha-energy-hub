@@ -3,6 +3,7 @@
 // are shown only when a tariff is known; the tariff and EcoWatt bands, water and gas only when their entities exist.
 import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_SCARCE, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehTicks, ehTint } from "./colours-helpers.js";
 import { ehLookAt, ehMoment } from "./now-view.js";
+import { rcOn } from "./in-place-redraw.js";
 import { ehAppliances, ehConsumerBadge, ehDisplayName, ehFeature, ehMeasure, ehIllustration } from "./usages-view.js";
 import { ehAllEnergies, ehBudgetChart, ehBudgetStatus, ehCurrentMonth, ehThisMonth, ehMeterMore, ehPowerBox, ehReport, ehWaterAlerts, ehYears, ehMonthName, ehStrip } from "./energies-view.js";
 import { ehInvoices } from "./invoices-view.js";
@@ -323,7 +324,7 @@ const ehHeatmap = (p) => {
 };
 
 export const ehBindConsumption = (p,root) => {
-  root.querySelector('[data-co-period]')?.addEventListener('change',e=>{
+  rcOn(root.querySelector('[data-co-period]'), 'change',e=>{
     p._coPeriod = e.target.value;
     p._render();
     root.querySelector('[data-co-period]')?.focus({preventScroll:true});
@@ -353,12 +354,12 @@ export const ehBindConsumption = (p,root) => {
   };
   cells.forEach((cell,i)=>{
     cell.tabIndex = -1;
-    cell.addEventListener('click',()=>show(i));
+    rcOn(cell, 'click',()=>show(i));
   });
   const saved = hours.findIndex(h=>h.key===p._coSlot);
   show(saved<0?hours.length-1:saved,false,false);
-  for (const step of steps) step.addEventListener('click',()=>show(index+Number(step.dataset.coStep)));
-  grid.addEventListener('keydown',e=>{
+  for (const step of steps) rcOn(step, 'click',()=>show(index+Number(step.dataset.coStep)));
+  rcOn(grid, 'keydown',e=>{
     const moves = {ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:cells.length-1};
     let next = moves[e.key];
     if (e.key==='ArrowUp' || e.key==='ArrowDown') {
@@ -656,13 +657,13 @@ export const ehBindMeters = (p,root) => {
         p._render();
         root.querySelector(`[data-mc-${key}="${value}"]`)?.focus({preventScroll:true});
       };
-      el.addEventListener('click',pick);
-      if (key === 'day') el.addEventListener('keydown', e => {
+      rcOn(el, 'click',pick);
+      if (key === 'day') rcOn(el, 'keydown', e => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
       });
     }
   };
-  root.querySelector('[data-mc-rolling]')?.addEventListener('change',e=>{
+  rcOn(root.querySelector('[data-mc-rolling]'), 'change',e=>{
     p._mcPeriod = e.target.value;
     p._mcDay = null;
     p._mcBack = 0;

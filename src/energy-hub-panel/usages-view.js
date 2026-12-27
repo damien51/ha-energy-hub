@@ -10,6 +10,7 @@ import { EH_OTHER_SHADES, ehHour } from "./home-view.js";
 import { ehSceneModel, ehHeaderState } from "./header.js";
 import { ehAt, EH_TREE, ehBush, ehHouse, ehTabElement, EH_SCENE_DEFS } from "./scene-parts.js";
 import { ehHouseholdElement } from "./scene-tabs.js";
+import { rcOn } from "./in-place-redraw.js";
 
 const EH_USES = {
   shower: [EH_BLUE, 'shower-head'], bath: [EH_BLUE, 'bathtub-outline'], garden: [EH_TEAL, 'sprinkler-variant'],
@@ -225,7 +226,7 @@ export const ehBindUsages = (p, root) => {
   };
   const edit = (what) => send({ type: 'energy_hub/edit_usages', ...what });
   const on = (selector, action) => {
-    for (const el of root.querySelectorAll(selector)) el.addEventListener('click', () => action(el));
+    for (const el of root.querySelectorAll(selector)) rcOn(el, 'click', () => action(el));
   };
   ehBindMachines(p, root, edit);
   on('[data-us-event]',el=>{
@@ -360,6 +361,12 @@ export function ehDeviceList(p) {
 export const ehSolarNumber = (p,v,digits) => p._num(Math.abs(v) < .5 * 10 ** -digits ? 0 : v,digits);
 export const ehSolarEnergy = (p,v) => v == null ? '–' : v < 1 ? `${ehSolarNumber(p,v*1000,0)} Wh` : `${p._num(v,2)} kWh`;
 
+const ehSolarReadout = (p, r, forecast) => {
+  const parts = [p._time(r.t),`${p._t('production')} ${p._kw2(r.pv)}`];
+  if (forecast) parts.push(`${p._t('forecast')} ${p._kw2(r.exp)}`);
+  return parts;
+};
+
 export function ehSolarProfile(p,metrics) {
   const all = (p._data.curve || []).filter(r => Number.isFinite(r.t));
   const sun = all.filter(r => r.pv > 0 || r.exp > 0);
@@ -405,7 +412,8 @@ export function ehSolarProfile(p,metrics) {
     ${axis.join('')}${trace('pv')}${forecast ? trace('exp') : ''}
     <g class="pv-pointer"><path d="M0 9V140" stroke="var(--muted)" stroke-dasharray="2 3"/><circle r="4" fill="var(--sun)"/><circle r="3" fill="var(--muted)"/></g></svg>`;
   const legend = `<div class="pv-legend"><span>${ehEsc(p._t('production'))}</span>${forecast ? `<span>${ehEsc(p._t('forecast'))}</span>` : ''}</div>`;
-  return `<section class="box pv-chart"><div class="hd"><h3>${ehEsc(label)}</h3>${legend}</div>${svg}<output class="pv-read"></output>${metrics}</section>`;
+  const values = ehSolarReadout(p, selected, forecast).map(text => `<span>${ehEsc(text)}</span>`).join('');
+  return `<section class="box pv-chart"><div class="hd"><h3>${ehEsc(label)}</h3>${legend}</div>${svg}<output class="pv-read">${values}</output>${metrics}</section>`;
 }
 
 export function ehBindSolar(p,root) {
@@ -425,13 +433,10 @@ export function ehBindSolar(p,root) {
       dots[j].style.display = Number.isFinite(value) ? '' : 'none';
       if (Number.isFinite(value)) dots[j].setAttribute('cy',y(value));
     });
-    const parts = [p._time(r.t),`${p._t('production')} ${p._kw2(r.pv)}`];
-    if (forecast) parts.push(`${p._t('forecast')} ${p._kw2(r.exp)}`);
-    output.replaceChildren(...parts.map(text => {
-      const span = document.createElement('span');
-      span.textContent = text;
-      return span;
-    }));
+    const parts = ehSolarReadout(p, r, forecast);
+    parts.forEach((text, j) => {
+      if (output.children[j].textContent !== text) output.children[j].textContent = text;
+    });
     chart.setAttribute('aria-valuenow',String(index));
     chart.setAttribute('aria-valuetext',parts.join(' · '));
   };
@@ -440,18 +445,18 @@ export function ehBindSolar(p,root) {
     const at = (e.clientX-rect.left)*366/rect.width;
     show(rows.reduce((best,r,i) => Math.abs(x(r.t)-at)<Math.abs(x(rows[best].t)-at) ? i : best,0));
   };
-  chart.addEventListener('pointerdown',e => {
+  rcOn(chart, 'pointerdown',e => {
     if (!e.isPrimary || e.button !== 0) return;
     chart.setPointerCapture(e.pointerId);
     p._chartPointer = e.pointerId;
     select(e);
   });
-  chart.addEventListener('pointermove',e => { if (chart.hasPointerCapture(e.pointerId)) select(e); });
-  chart.addEventListener('lostpointercapture',() => {
+  rcOn(chart, 'pointermove',e => { if (chart.hasPointerCapture(e.pointerId)) select(e); });
+  rcOn(chart, 'lostpointercapture',() => {
     p._chartPointer = null;
     if (p._renderLater) { p._renderLater = false; p._softRender(); }
   });
-  chart.addEventListener('keydown',e => {
+  rcOn(chart, 'keydown',e => {
     const to = {ArrowLeft:index-1,ArrowRight:index+1,ArrowDown:index-1,ArrowUp:index+1,Home:0,End:rows.length-1}[e.key];
     if (to != null) { e.preventDefault(); show(to); }
   });

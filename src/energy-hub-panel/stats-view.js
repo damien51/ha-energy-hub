@@ -5,6 +5,7 @@ import { EH_AMBER, EH_BLUE, EH_RED, EH_VIOLET, ehEsc, ehInk, ehTicks, ehIcon } f
 import { ehSigned, ehVolume } from "./energies-view.js";
 import { ehHousehold } from "./home-view.js";
 import { ehMeasure } from "./usages-view.js";
+import { rcOn } from "./in-place-redraw.js";
 
 const EH_MS_DAY = 864e5;
 const EH_SPANS = ['week', 'month', 'year'];
@@ -370,8 +371,8 @@ export const ehBindStats = (p, root) => {
         const scope = key ? root.querySelector(`[data-history="${key}"]`) : root;
         (scope?.querySelector(`[data-stat-${attr}="${value}"]`) || scope?.querySelector('[data-stat-span].on'))?.focus?.({ preventScroll: true });
       };
-      el.addEventListener('click', act);
-      if (attr === 'bar') el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+      rcOn(el, 'click', act);
+      if (attr === 'bar') rcOn(el, 'keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
     }
   };
   const set = (st,what) => { Object.assign(st, what); p._render(); };

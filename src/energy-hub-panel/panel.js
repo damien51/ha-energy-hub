@@ -15,6 +15,7 @@ import { ehBindInvoices, ehInvoices } from "./invoices-view.js";
 import { ehBindStats } from "./stats-view.js";
 import { ehAppliances, ehBindUsages, ehLoadUsages, ehUsages, ehCompactFlow, ehConsumerBadge, ehDisplayName, ehMeasure, ehDeviceList, ehSolarNumber, ehSolarProfile, ehFeature, ehSolarEnergy, ehBindSolar } from "./usages-view.js";
 import { ENERGY_HUB_PHONE_CSS } from "./phone.js";
+import { rcMorph, rcOn } from "./in-place-redraw.js";
 
 // Contrast (ha-* charter: soft-shadowed cards): the cards stand out from the page and their rows from the cards, in a
 // light theme (deeper soft shadow, rows tinted from the text colour) as in a dark one (cards raised a step with a thin
@@ -1134,7 +1135,7 @@ export class EnergyHubPanel extends HTMLElement {
   }
 
   _bindBatteryDay(root) {
-    for (const button of root.querySelectorAll('[data-bt-mode]')) button.addEventListener('click',()=>{
+    for (const button of root.querySelectorAll('[data-bt-mode]')) rcOn(button, 'click',()=>{
       const mode = button.dataset.btMode;
       this._btPower = mode === 'kw';
       this._render();
@@ -1167,21 +1168,21 @@ export class EnergyHubPanel extends HTMLElement {
       show(rows.reduce((best,r,i)=>Math.abs(x(r.t)-at)<Math.abs(x(rows[best].t)-at)?i:best,0));
     };
     let start;
-    graph.addEventListener('pointerdown',e=>{
+    rcOn(graph, 'pointerdown',e=>{
       if (!e.isPrimary || e.button!==0) return;
       start = index;
       graph.setPointerCapture(e.pointerId);
       this._chartPointer = e.pointerId;
       pick(e);
     });
-    graph.addEventListener('pointermove',e=>{ if (graph.hasPointerCapture(e.pointerId)) pick(e); });
-    graph.addEventListener('pointercancel',e=>{ if (e.pointerId===this._chartPointer) show(start); });
-    graph.addEventListener('lostpointercapture',e=>{
+    rcOn(graph, 'pointermove',e=>{ if (graph.hasPointerCapture(e.pointerId)) pick(e); });
+    rcOn(graph, 'pointercancel',e=>{ if (e.pointerId===this._chartPointer) show(start); });
+    rcOn(graph, 'lostpointercapture',e=>{
       if (e.pointerId!==this._chartPointer) return;
       this._chartPointer = null;
       if (this._renderLater) this._deferRender();
     });
-    graph.addEventListener('keydown',e=>{
+    rcOn(graph, 'keydown',e=>{
       const to = {Home:0,End:last,Escape:last,ArrowLeft:index-1,ArrowRight:index+1,ArrowUp:index+1,ArrowDown:index-1}[e.key];
       if (Number.isInteger(to)) { e.preventDefault(); show(to); }
     });
@@ -2186,6 +2187,7 @@ export class EnergyHubPanel extends HTMLElement {
     this._drawn = html;
     const scroll = this.shadowRoot.querySelector('.scroll');
     const top = scroll?.scrollTop || 0;
+    const sameTab = soft && this.shadowRoot.querySelector('.tab.on')?.dataset?.tab === this._tab;
     // Keyboard on today's chart: keep the focus on it through the 30-second refresh (#81).
     const chartFocus = this.shadowRoot.activeElement?.classList?.contains('hit');
     const solarFocus = this.shadowRoot.activeElement?.classList?.contains('pv-profile');
@@ -2193,10 +2195,10 @@ export class EnergyHubPanel extends HTMLElement {
     const budgetFocus = this.shadowRoot.activeElement?.dataset?.budgetChart;
     const planFocus = this.shadowRoot.activeElement?.classList?.contains('pl-chart');
     const hourFocus = this.shadowRoot.activeElement?.dataset?.uiHour;
-    this.shadowRoot.innerHTML = html;
+    rcMorph(this.shadowRoot, html);
     const sc = this.shadowRoot.querySelector('.scroll');
     sc.scrollTop = top;
-    sc.addEventListener('scroll', () => {
+    rcOn(sc, 'scroll', () => {
       const c = sc.scrollTop > 24;
       if (c !== this._collapsed) {
         this._collapsed = c;
@@ -2204,9 +2206,12 @@ export class EnergyHubPanel extends HTMLElement {
       }
     }, { passive: true });
     this._bind();
-    for (const active of this.shadowRoot.querySelectorAll('.tab.on, .tabpill.on')) {
-      const strip = active.parentElement;
-      if (strip.scrollWidth > strip.clientWidth) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    // Keep a manually scrolled tab strip in place on background updates.
+    if (!sameTab) {
+      for (const active of this.shadowRoot.querySelectorAll('.tab.on, .tabpill.on')) {
+        const strip = active.parentElement;
+        if (strip.scrollWidth > strip.clientWidth) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+      }
     }
     if (chartFocus) this.shadowRoot.querySelector('svg.curve .hit')?.focus({ preventScroll: true });
     if (solarFocus) this.shadowRoot.querySelector('.pv-profile')?.focus({ preventScroll: true });
@@ -2227,27 +2232,27 @@ export class EnergyHubPanel extends HTMLElement {
     }, `[data-grip="${key}"]`);
     for (const el of root.querySelectorAll('[data-module]')) {
       const key = el.dataset.module;
-      el.addEventListener('click', () => this._editModules((layout) => {
+      rcOn(el, 'click', () => this._editModules((layout) => {
         const module = find(layout, key).find((m) => m.key === key);
         module.on = !module.on;
       }, `[data-module="${key}"]`));
     }
     for (const el of root.querySelectorAll('[data-group]')) {
-      el.addEventListener('click', () => this._editModules((layout) => {
+      rcOn(el, 'click', () => this._editModules((layout) => {
         const from = layout.findIndex((g) => g.key === el.dataset.group);
         move(layout, from, from + Number(el.dataset.step));
       }, `[data-group="${el.dataset.group}"][data-step="${el.dataset.step}"]`));
     }
     for (const el of root.querySelectorAll('[data-grip]')) {
       const key = el.dataset.grip;
-      el.addEventListener('keydown', (e) => {
+      rcOn(el, 'keydown', (e) => {
         const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
         if (!step) return;
         e.preventDefault();
         place(key, (list) => list.findIndex((m) => m.key === key) + step);
       });
       // Dragged by its handle, mouse or finger: the row follows, and takes the place it is over once released.
-      el.addEventListener('pointerdown', (e) => {
+      rcOn(el, 'pointerdown', (e) => {
         if (e.button) return;
         const row = el.closest('.mod');
         const rows = [...row.parentElement.querySelectorAll('.mod')];
@@ -2270,13 +2275,13 @@ export class EnergyHubPanel extends HTMLElement {
           if (ev.type === 'pointerup' && to !== from) place(key, () => to);
           else this._render();
         };
-        el.addEventListener('pointermove', onMove);
-        el.addEventListener('pointerup', end);
-        el.addEventListener('pointercancel', end);
+        rcOn(el, 'pointermove', onMove);
+        rcOn(el, 'pointerup', end);
+        rcOn(el, 'pointercancel', end);
       });
     }
     for (const el of root.querySelectorAll('[data-modules]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         const { modules: action } = el.dataset;
         if (action !== 'discard') return this._saveModules(action === 'auto' ? null : ehModuleChoice(this._moduleDraft));
         this._moduleDraft = null;
@@ -2287,13 +2292,13 @@ export class EnergyHubPanel extends HTMLElement {
 
   _bind() {
     const root = this.shadowRoot;
-    root.querySelector('.ov-period')?.addEventListener('change', e => {
+    rcOn(root.querySelector('.ov-period'), 'change', e => {
       this._period = e.currentTarget.value;
       this._chartPin = this._chartHover = null;
       this._render();
       root.querySelector('.ov-period')?.focus({preventScroll:true});
     });
-    root.querySelector('[data-ui-chart]')?.addEventListener('click', () => {
+    rcOn(root.querySelector('[data-ui-chart]'), 'click', () => {
       this._uiChart = !this._uiChart;
       this._render();
       this.shadowRoot.querySelector('[data-ui-chart]')?.focus({preventScroll:true});
@@ -2307,8 +2312,8 @@ export class EnergyHubPanel extends HTMLElement {
         el.setAttribute('aria-pressed',String(this._uiHour === hour));
         svg.nextElementSibling.textContent = this._uiHour == null ? '' : el.getAttribute('aria-label');
       };
-      el.addEventListener('click',pick);
-      el.addEventListener('keydown',e => {
+      rcOn(el, 'click',pick);
+      rcOn(el, 'keydown',e => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); return; }
         const bars = [...el.ownerSVGElement.querySelectorAll('[data-ui-hour]')];
         const i = bars.indexOf(el);
@@ -2324,7 +2329,7 @@ export class EnergyHubPanel extends HTMLElement {
     if (this._tab === 'production') ehBindSolar(this,root);
     if (this._tab === 'batteries') this._bindBatteryDay(root);
     for (const el of root.querySelectorAll('[data-ui-panel]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         const matrix = el.closest('.ui-matrix');
         this._uiRoof ??= new Map();
         this._uiRoof.set(matrix.dataset.uiSystem,el.dataset.uiCell);
@@ -2333,13 +2338,13 @@ export class EnergyHubPanel extends HTMLElement {
         matrix.nextElementSibling.textContent = el.dataset.uiPanel;
       });
     }
-    root.querySelector('[data-ui-mode]')?.addEventListener('click', () => {
+    rcOn(root.querySelector('[data-ui-mode]'), 'click', () => {
       this._uiDetailed = !this._uiDetailed;
       this._render();
       this.shadowRoot.querySelector('[data-ui-mode]')?.focus({ preventScroll: true });
     });
     for (const el of root.querySelectorAll('details[data-ui-open]')) {
-      el.addEventListener('toggle', () => {
+      rcOn(el, 'toggle', () => {
         if (!el.isConnected) return;
         this._uiOpen ??= new Set();
         if (el.open) this._uiOpen.add(el.dataset.uiOpen);
@@ -2354,7 +2359,7 @@ export class EnergyHubPanel extends HTMLElement {
     if (this._tab === 'consumption') ehBindConsumption(this,root);
     if (this._tab === 'finances') {
       for (const el of root.querySelectorAll('[data-gain],[data-bill-span]')) {
-        el.addEventListener('click',()=>{
+        rcOn(el, 'click',()=>{
           if (el.dataset.gain) this._gainDate = el.dataset.gain;
           else this._billSpan = el.dataset.billSpan;
           this._render();
@@ -2365,40 +2370,40 @@ export class EnergyHubPanel extends HTMLElement {
     ehBindStats(this, root);
     ehBindInvoices(this, root);
     for (const el of root.querySelectorAll('[data-tab]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         // The bell and the alerts of a home without solar open the alerts of the settings.
         if ('alerts' in el.dataset) this._sub = 'alerts';
         this._setTab(el.dataset.tab);
       });
     }
     for (const el of root.querySelectorAll('[data-phone]')) {
-      el.addEventListener('click', async () => {
+      rcOn(el, 'click', async () => {
         const res = await this._hass.callWS({ type: 'energy_hub/set_phone_header', phone_header: el.dataset.phone });
         this._settings = { ...this._settings, ...res };
         this._render();
       });
     }
     for (const el of root.querySelectorAll('[data-battery]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         this._battery = el.dataset.battery;
         this._cell = null;
         this._render();
       });
     }
     for (const el of root.querySelectorAll('[data-cell]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         this._cell = Number(el.dataset.cell);
         this._render();
       });
     }
     for (const el of root.querySelectorAll('[data-cellmetric]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         this._cellMetric = el.dataset.cellmetric;
         this._render();
       });
     }
     for (const el of root.querySelectorAll('[data-period]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         this._period = el.dataset.period;
         this._chartPin = null;
         this._chartHover = null;
@@ -2406,7 +2411,7 @@ export class EnergyHubPanel extends HTMLElement {
       });
     }
     for (const el of root.querySelectorAll('[data-sub]')) {
-      el.addEventListener('click', () => {
+      rcOn(el, 'click', () => {
         this._sub = el.dataset.sub;
         this._moduleDraft = null;
         this._modulesMessage = '';
@@ -2420,13 +2425,13 @@ export class EnergyHubPanel extends HTMLElement {
         this._node = this._node === el.dataset.node ? null : el.dataset.node;
         this._render();
       };
-      el.addEventListener('click', pick);
-      el.addEventListener('keydown', (e) => {
+      rcOn(el, 'click', pick);
+      rcOn(el, 'keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') pick();
       });
     }
     for (const el of root.querySelectorAll('[data-snip]')) {
-      el.addEventListener('click', async () => {
+      rcOn(el, 'click', async () => {
         try {
           await ehCopyText(this._snips[Number(el.dataset.snip)], root);
           el.textContent = this._t('copied');
@@ -2435,11 +2440,11 @@ export class EnergyHubPanel extends HTMLElement {
         }
       });
     }
-    root.querySelector('[data-rate]')?.addEventListener('input', (e) => {
+    rcOn(root.querySelector('[data-rate]'), 'input', (e) => {
       this._rate = Number(e.target.value);
       this._render();
     });
-    for (const el of root.querySelectorAll('[data-action="refresh"]')) el.addEventListener('click', async () => {
+    for (const el of root.querySelectorAll('[data-action="refresh"]')) rcOn(el, 'click', async () => {
       try {
         this._data = await this._hass.callWS({ type: 'energy_hub/snapshot' });
         this._render();
@@ -2450,13 +2455,13 @@ export class EnergyHubPanel extends HTMLElement {
     for (const el of root.querySelectorAll('[data-erole]')) {
       const check = () => el.classList.toggle('bad', this._unknownEntities(el.value).length > 0);
       check();
-      el.addEventListener('input', () => {
+      rcOn(el, 'input', () => {
         this._entDraft = { ...this._entDraft, [el.dataset.erole]: el.value };
         check();
       });
-      el.addEventListener('blur', () => this._deferRender());
+      rcOn(el, 'blur', () => this._deferRender());
     }
-    root.querySelector('[data-action="save-entities"]')?.addEventListener('click', async (ev) => {
+    rcOn(root.querySelector('[data-action="save-entities"]'), 'click', async (ev) => {
       const roles = {};
       for (const el of root.querySelectorAll('[data-erole]')) {
         roles[el.dataset.erole] = el.value
@@ -2470,7 +2475,7 @@ export class EnergyHubPanel extends HTMLElement {
     });
     const instInputs = [...root.querySelectorAll('[data-pfield]'), ...root.querySelectorAll('[data-ufield]')];
     for (const el of instInputs) {
-      el.addEventListener('input', () => {
+      rcOn(el, 'input', () => {
         const kind = el.dataset.ukind || 'planes';
         const idx = Number(el.dataset.ui ?? el.dataset.pi);
         const row = this._instRows(kind)[idx];
@@ -2479,10 +2484,10 @@ export class EnergyHubPanel extends HTMLElement {
         // Editing a detected unit turns it into a declared one, so it has to be persisted.
         if (kind !== 'planes') row._edited = true;
       });
-      el.addEventListener('blur', () => this._deferRender());
+      rcOn(el, 'blur', () => this._deferRender());
     }
     const onAction = (name, fn) => {
-      for (const el of root.querySelectorAll(`[data-action="${name}"]`)) el.addEventListener('click', (ev) => fn(ev.currentTarget));
+      for (const el of root.querySelectorAll(`[data-action="${name}"]`)) rcOn(el, 'click', (ev) => fn(ev.currentTarget));
     };
     onAction('plane-add', () => {
       this._instRows('planes').push({ kwp: null, tilt: null, azimuth: null });
@@ -2528,7 +2533,7 @@ export class EnergyHubPanel extends HTMLElement {
     onAction('save-installation', (btn) =>
       saveInstallation(btn, { strings: this._instRows('strings'), panels: this._instRows('panels'), ignore: this._instDraft.ignore }),
     );
-    root.querySelector('[data-action="menu"]')?.addEventListener('click', () => this.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true })));
+    rcOn(root.querySelector('[data-action="menu"]'), 'click', () => this.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true })));
     ehBindHousehold(this, root);
     this._bindCurve();
     this._fitPortrait();
@@ -2626,7 +2631,7 @@ export class EnergyHubPanel extends HTMLElement {
       hov.setAttribute('x2', x);
       hov.style.display = mark ? '' : 'none';
       const { html, text } = this._readout(slots[i]);
-      out.innerHTML = html;
+      rcMorph(out, html);
       hit.setAttribute('aria-valuenow', i);
       hit.setAttribute('aria-valuetext', text);
     };
@@ -2655,7 +2660,7 @@ export class EnergyHubPanel extends HTMLElement {
     };
     // Past this many CSS pixels sideways (and more sideways than down), a finger drags along the chart.
     const SLOP = 8;
-    hit.addEventListener('pointermove', (ev) => {
+    rcOn(hit, 'pointermove', (ev) => {
       const touch = this._chartTouch;
       if (touch?.id === ev.pointerId && this._chartPointer !== ev.pointerId) {
         const dx = Math.abs(ev.clientX - touch.x);
@@ -2670,7 +2675,7 @@ export class EnergyHubPanel extends HTMLElement {
         show(i, true);
       }
     });
-    hit.addEventListener('pointerdown', (ev) => {
+    rcOn(hit, 'pointerdown', (ev) => {
       if (!ev.isPrimary || ev.button > 0) return;
       if (ev.pointerType === 'touch') {
         // Nothing is pinned yet: the browser may still take the gesture for a page scroll (pointercancel).
@@ -2681,7 +2686,7 @@ export class EnergyHubPanel extends HTMLElement {
       hit.setPointerCapture?.(ev.pointerId);
       pin(at(ev));
     });
-    hit.addEventListener('pointerup', (ev) => {
+    rcOn(hit, 'pointerup', (ev) => {
       const touch = this._chartTouch;
       if (touch?.id !== ev.pointerId) return;
       this._chartTouch = null;
@@ -2693,7 +2698,7 @@ export class EnergyHubPanel extends HTMLElement {
         rest();
       } else pin(i);
     });
-    hit.addEventListener('pointercancel', (ev) => {
+    rcOn(hit, 'pointercancel', (ev) => {
       const touch = this._chartTouch;
       if (touch?.id !== ev.pointerId) return;
       // The page scrolled: undo what this finger pinned.
@@ -2704,16 +2709,16 @@ export class EnergyHubPanel extends HTMLElement {
       flush();
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      hit.addEventListener(type, (ev) => {
+      rcOn(hit, type, (ev) => {
         if (this._chartPointer === ev.pointerId) this._chartPointer = null;
         flush();
       });
     }
-    hit.addEventListener('pointerleave', () => {
+    rcOn(hit, 'pointerleave', () => {
       this._chartHover = null;
       if (this._chartPointer == null) rest();
     });
-    hit.addEventListener('keydown', (ev) => {
+    rcOn(hit, 'keydown', (ev) => {
       if (ev.key === 'Escape') {
         this._chartPin = null;
         this._chartHover = null;

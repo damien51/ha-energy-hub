@@ -1,9 +1,9 @@
 // Energy Hub — sidebar panel. Draws everything itself (no Lovelace card): the illustrated banner, which folds into a
 // sticky bar on scroll, and the tabs: those of a solar home, or those of a home without panels. The data comes from
 // the integration's snapshot (websocket `energy_hub/subscribe`, pushed every 30 seconds).
-export const ENERGY_HUB_PANEL_VERSION = '2.2.2';
+export const ENERGY_HUB_PANEL_VERSION = '2.2.3';
 // Keep the integration version intact. Core fingerprints this file on registration.
-export const EH_UI_REVISION = `${ENERGY_HUB_PANEL_VERSION}-ui.17`;
+export const EH_UI_REVISION = `${ENERGY_HUB_PANEL_VERSION}-ui.18`;
 
 // Copies text to the clipboard. The Clipboard API exists only in a secure context (HTTPS, localhost): over plain HTTP
 // (Home Assistant reached by its LAN address) it falls back to a hidden textarea and execCommand('copy'), then gives
