@@ -404,10 +404,11 @@ export function ehSolarProfile(p,metrics) {
   const selected = rows.find(r => r.t === p._solarTime) || rows.reduce((a,b) => (b.pv ?? -1) > (a.pv ?? -1) ? b : a);
   const label = `${p._t('solar')} · kW`;
   p._solarView = {rows,x,y,selected,forecast};
-  const svg = `<svg class="pv-profile" viewBox="0 0 366 164" tabindex="0" role="slider" aria-label="${ehEsc(label)}" aria-valuemin="0" aria-valuemax="${rows.length-1}">
+  const dot = (v,r,fill) => `<circle r="${r}" fill="${fill}"${Number.isFinite(v) ? ` cy="${y(v)}"` : ' style="display: none;"'}/>`;
+  const svg = `<svg class="pv-profile" viewBox="0 0 366 164" tabindex="0" role="slider" aria-label="${ehEsc(label)}" aria-valuemin="0" aria-valuemax="${rows.length-1}" aria-valuenow="${rows.indexOf(selected)}" aria-valuetext="${ehEsc(ehSolarReadout(p, selected, forecast).join(' · '))}">
     <defs><linearGradient id="pv-wash" x2="0" y2="1"><stop stop-color="var(--sun)" stop-opacity=".42"/><stop offset="1" stop-color="var(--sun)" stop-opacity=".05"/></linearGradient></defs>
     ${axis.join('')}${trace('pv')}${forecast ? trace('exp') : ''}
-    <g class="pv-pointer"><path d="M0 9V140" stroke="var(--muted)" stroke-dasharray="2 3"/><circle r="4" fill="var(--sun)"/><circle r="3" fill="var(--muted)"/></g></svg>`;
+    <g class="pv-pointer" transform="translate(${x(selected.t)} 0)"><path d="M0 9V140" stroke="var(--muted)" stroke-dasharray="2 3"/>${dot(selected.pv,4,'var(--sun)')}${dot(selected.exp,3,'var(--muted)')}</g></svg>`;
   const legend = `<div class="pv-legend"><span>${ehEsc(p._t('production'))}</span>${forecast ? `<span>${ehEsc(p._t('forecast'))}</span>` : ''}</div>`;
   const values = ehSolarReadout(p, selected, forecast).map(text => `<span>${ehEsc(text)}</span>`).join('');
   return `<section class="box pv-chart"><div class="hd"><h3>${ehEsc(label)}</h3>${legend}</div>${svg}<output class="pv-read">${values}</output>${metrics}</section>`;
@@ -421,10 +422,10 @@ export function ehBindSolar(p,root) {
   const dots = pointer.querySelectorAll('circle');
   const output = root.querySelector('.pv-read');
   let index = rows.indexOf(selected);
-  const show = (i,remember=true) => {
+  const show = i => {
     index = Math.max(0,Math.min(rows.length-1,i));
     const r = rows[index];
-    if (remember) p._solarTime = r.t;
+    p._solarTime = r.t;
     pointer.setAttribute('transform',`translate(${x(r.t)} 0)`);
     [r.pv,r.exp].forEach((value,j) => {
       dots[j].style.display = Number.isFinite(value) ? '' : 'none';
@@ -447,5 +448,4 @@ export function ehBindSolar(p,root) {
     const to = {ArrowLeft:index-1,ArrowRight:index+1,ArrowDown:index-1,ArrowUp:index+1,Home:0,End:rows.length-1}[e.key];
     if (to != null) { e.preventDefault(); show(to); }
   });
-  show(index,false);
 }

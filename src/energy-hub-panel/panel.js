@@ -1118,11 +1118,23 @@ export class EnergyHubPanel extends HTMLElement {
       if (b.reserve != null) svg += `<path d="M34 ${y(b.reserve)}H350" stroke="var(--muted)" stroke-dasharray="3 4" stroke-width="1"/>`;
       if (projection.length>1) svg += `<path d="${projection.map(([t,v],i)=>`${i?'L':'M'}${x(t)} ${y(v)}`).join(' ')}" fill="none" stroke="${EH_TEAL}" stroke-width="2" stroke-dasharray="5 4"/>`;
     }
-    svg += `<g class="bt-pointer"><path d="M0 10V142" stroke="var(--muted)" stroke-dasharray="3 3"/><circle r="4" stroke="var(--surface)" stroke-width="1.5"/></g></svg>`;
-    this._btView = {rows,x,y,mode};
+    // Drawn with its reading: filled in afterwards, the page would change height at each redraw and creep.
+    const picked = Math.max(0,rows.findIndex(r=>r.t === this._btTime));
+    const shown = this._btTime == null || rows[picked].t !== this._btTime ? rows.length-1 : picked;
+    const read = this._batteryRead(rows[shown]);
+    svg = svg.replace(' aria-valuemin="0"',` aria-valuenow="${shown}" aria-valuetext="${ehEsc(read)}" aria-valuemin="0"`);
+    svg += `<g class="bt-pointer" transform="translate(${x(rows[shown].t)} 0)"><path d="M0 10V142" stroke="var(--muted)" stroke-dasharray="3 3"/><circle r="4" cy="${y(rows[shown][mode])}" fill="${mode==='kw' && rows[shown].kw<0?EH_BLUE:EH_TEAL}" stroke="var(--surface)" stroke-width="1.5"/></g></svg>`;
+    this._btView = {rows,x,y,mode,shown};
     const hint = power ? `${unit} · + ${this._t('charging')} / − ${this._t('discharging')}` :
       [`${level} (%)`,b.reserve!=null ? this._t('reserve',{v:this._pct(b.reserve/100)}) : '',projection.length>1 ? this._t('projection_dashed') : ''].filter(Boolean).join(' · ');
-    return `<section class="box bt-day">${head}${balance}<div class="hint">${ehEsc(hint)}</div>${svg}<output class="bt-read"></output></section>`;
+    return `<section class="box bt-day">${head}${balance}<div class="hint">${ehEsc(hint)}</div>${svg}<output class="bt-read">${ehEsc(read)}</output></section>`;
+  }
+
+  _batteryRead(r) {
+    const parts = [this._time(r.t)];
+    if (r.soc!=null) parts.push(this._pct(r.soc/100,1));
+    if (r.kw!=null) parts.push(`${this._t(Math.abs(r.kw)<.0005?'idle':r.kw>0?'charging':'discharging')} ${this._batteryPower(r.kw)}`);
+    return parts.join(' · ');
   }
 
   _bindBatteryDay(root) {
@@ -1134,11 +1146,11 @@ export class EnergyHubPanel extends HTMLElement {
     });
     const graph = root.querySelector('.bt-graph');
     if (!graph) return;
-    const {rows,x,y,mode} = this._btView;
+    const {rows,x,y,mode,shown} = this._btView;
     const pointer = graph.querySelector('.bt-pointer'), dot = pointer.querySelector('circle');
     const output = root.querySelector('.bt-read');
     const last = rows.length-1;
-    let index = rows.findIndex(r=>r.t === this._btTime);
+    let index = shown;
     const show = i => {
       index = Math.max(0,Math.min(last,i));
       const r = rows[index];
@@ -1146,10 +1158,7 @@ export class EnergyHubPanel extends HTMLElement {
       pointer.setAttribute('transform',`translate(${x(r.t)} 0)`);
       dot.setAttribute('cy',y(r[mode]));
       dot.setAttribute('fill',mode==='kw' && r.kw<0 ? EH_BLUE : EH_TEAL);
-      const parts = [this._time(r.t)];
-      if (r.soc!=null) parts.push(this._pct(r.soc/100,1));
-      if (r.kw!=null) parts.push(`${this._t(Math.abs(r.kw)<.0005?'idle':r.kw>0?'charging':'discharging')} ${this._batteryPower(r.kw)}`);
-      output.textContent = parts.join(' · ');
+      output.textContent = this._batteryRead(r);
       graph.setAttribute('aria-valuenow',String(index));
       graph.setAttribute('aria-valuetext',output.textContent);
     };
@@ -1163,7 +1172,6 @@ export class EnergyHubPanel extends HTMLElement {
       const to = {Home:0,End:last,Escape:last,ArrowLeft:index-1,ArrowRight:index+1,ArrowUp:index+1,ArrowDown:index-1}[e.key];
       if (Number.isInteger(to)) { e.preventDefault(); show(to); }
     });
-    show(index<0 ? last : index);
   }
 
   _modules(b) {
@@ -2158,13 +2166,16 @@ export class EnergyHubPanel extends HTMLElement {
     const sc = this.shadowRoot.querySelector('.scroll');
     sc.scrollTop = top;
     rcOn(sc, 'scroll', () => {
-      const c = sc.scrollTop > 24;
+      // Folded, the banner is 38 px shorter: a page barely longer than the screen would come back under the threshold,
+      // unfold it, and start again without end.
+      const c = this._collapsed ? sc.scrollTop > 4 : sc.scrollTop > 24 && sc.scrollHeight - sc.clientHeight > 80;
       if (c !== this._collapsed) {
         this._collapsed = c;
         this.shadowRoot.querySelector('.banner')?.classList.toggle('collapsed', c);
       }
     }, { passive: true });
     this._bind();
+    if (sc.scrollTop !== top) sc.scrollTop = top;
     // Keep a manually scrolled tab strip in place on background updates.
     if (!sameTab) {
       for (const active of this.shadowRoot.querySelectorAll('.tab.on, .tabpill.on')) {

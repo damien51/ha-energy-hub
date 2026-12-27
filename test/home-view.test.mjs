@@ -912,3 +912,31 @@ test('the totals of the supplier come from the snapshot, beside the sum of its d
   assert.match(html, /Sum of the readings/);
   assert.match(html, /Estimated cost<\/div><b>€18\.50/);
 });
+
+test('the readings of the charts are in the page drawn, not filled in afterwards: its height would change', () => {
+  const p = panel('solar', (d) => { d.batteries.items = d.batteries.items.slice(0, 1); });
+  assert.match(render(p, 'batteries'), /<output class="bt-read">\d+:\d\d · [^<]+<\/output>/);
+  assert.match(render(p, 'batteries'), /class="bt-pointer" transform="translate\([\d.]+ 0\)"/);
+  assert.match(render(p, 'production'), /class="pv-pointer" transform="translate\([\d.]+ 0\)"/);
+  const home = panel('home');
+  const pressed = () => render(home, 'consumption').match(/<button data-slot="\d+"[^>]*tabindex="0" aria-pressed="true"/g);
+  assert.equal(pressed().length, 1);
+  assert.doesNotMatch(render(home, 'consumption'), /role="status"><span><\/span>/);
+  // The hour chosen stays chosen at the next drawing.
+  home._coSlot = home._coHours[3].key;
+  assert.match(pressed()[0], /data-slot="3"/);
+  assert.match(render(home, 'budget'), /class="selected" data-bd-x/);
+});
+
+test('the banner folds only when the page stays long enough once it is folded', () => {
+  const p = panel('home');
+  let onScroll;
+  const scroll = { scrollTop: 0, scrollHeight: 0, clientHeight: 600, scrollTo() {}, addEventListener: (_type, run) => { onScroll = run; } };
+  p.shadowRoot = { innerHTML: '', activeElement: null, querySelector: (q) => (q === '.scroll' ? scroll : null), querySelectorAll: () => [] };
+  render(p, 'planner');
+  const at = (top, height) => { Object.assign(scroll, { scrollTop: top, scrollHeight: height }); onScroll(); return p._collapsed; };
+  assert.equal(at(45, 645), false, 'folding would bring it back under the threshold');
+  assert.equal(at(45, 900), true);
+  assert.equal(at(10, 862), true, 'no flicker around the threshold');
+  assert.equal(at(0, 862), false);
+});

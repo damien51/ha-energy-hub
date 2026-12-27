@@ -1191,6 +1191,8 @@ button.ov-active{cursor:pointer}
 .mc-value{font-size:11px;font-weight:650;paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
 .mc-history .curve .svgt{font-size:10px}.mc-history .legend{margin:6px 0 8px;gap:4px 12px}
 .mc-history .chip{font-size:12px}.mc-history .sbar:focus-visible{outline-offset:-1px}
+/* Opening the details of a meter made the browser follow the next card and throw the page a screen down. */
+.mc-cards{overflow-anchor:none}
 .mc-audit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px 3px;padding:10px 12px;background:var(--soft);border-radius:11px;font-size:13px;text-align:right}
 .mc-audit>:nth-child(4n+1){text-align:left}.mc-audit>:nth-child(5){text-transform:capitalize}.mc-audit>:nth-child(-n+4){font-size:12px;color:var(--muted)}
 .mc-electricity>.box{box-shadow:none;background:var(--soft);border:none;margin-top:12px;padding:12px;border-radius:12px}

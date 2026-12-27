@@ -176,13 +176,15 @@ export const ehAllEnergies = (p, nav) => {
 // The cursor stops only on supplied readings (never interpolate an unpublished day).
 export const ehBudgetChart = (p, key, title, width, height, drawing, points, initial) => {
   if (!points.length) return '';
-  const marks = points.map(({ x, text, dots }) => `<g data-bd-x="${x}" data-text="${ehEsc(text)}">
+  const saved = p._budgetPick?.[key];
+  const picked = saved?.day === p._data.generated.slice(0, 10) && points[saved.index] ? saved.index : initial;
+  const marks = points.map(({ x, text, dots }, i) => `<g${i === picked ? ' class="selected"' : ''} data-bd-x="${x}" data-text="${ehEsc(text)}">
     <path d="M${x} 8V${height - 18}" stroke="var(--muted)" stroke-dasharray="3 4"/>
     ${dots.map(([y, colour]) => `<circle cx="${x}" cy="${y}" r="5" fill="${colour}" stroke="var(--surface)" stroke-width="2"/>`).join('')}</g>`).join('');
   return `<div class="bd-plot"><svg class="curve${p._isNarrow() ? ' narrow' : ''}" viewBox="0 0 ${width} ${height}" data-budget-chart="${key}"
     data-initial="${initial}" tabindex="0" role="slider" aria-label="${ehEsc(title)}" aria-valuemin="0" aria-valuemax="${points.length - 1}"
-    aria-valuenow="${initial}" aria-valuetext="${ehEsc(points[initial].text)}">${drawing}${marks}</svg>
-    <output>${ehEsc(points[initial].text)}</output></div>`;
+    aria-valuenow="${picked}" aria-valuetext="${ehEsc(points[picked].text)}">${drawing}${marks}</svg>
+    <output>${ehEsc(points[picked].text)}</output></div>`;
 };
 
 const ehBindBudgetChart = (p, graph) => {
@@ -190,8 +192,7 @@ const ehBindBudgetChart = (p, graph) => {
   const last = points.length - 1;
   const initial = Number(graph.dataset.initial);
   const key = graph.dataset.budgetChart;
-  const saved = p._budgetPick?.[key];
-  let index = initial;
+  let index = Number(graph.getAttribute('aria-valuenow'));
   const show = (next) => {
     points[index].classList.remove('selected');
     index = Math.max(0, Math.min(last, next));
@@ -213,7 +214,6 @@ const ehBindBudgetChart = (p, graph) => {
     const next = { Home: 0, End: last, Escape: initial, ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, ArrowDown: index - 1 }[e.key];
     if (Number.isInteger(next)) { e.preventDefault(); show(next); }
   });
-  show(saved?.day === p._data.generated.slice(0, 10) ? saved.index : initial);
 };
 
 // ---------- this year and the last one

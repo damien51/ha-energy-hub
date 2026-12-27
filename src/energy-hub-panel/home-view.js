@@ -300,6 +300,9 @@ const ehHeatmap = (p) => {
   const hour = Math.floor(p._minute(Date.parse(p._data.generated)/1000)/60);
   const energy = v=>`${p._num(v,v>0 && v<.01?3:2)} kWh`;
   const hours = [];
+  const count = values.length;
+  const saved = heat.flatMap(([d,slots])=>slots.map((v,h)=>Number.isFinite(v)?`${d}/${h}`:null)).filter(Boolean).indexOf(p._coSlot);
+  const picked = saved<0?count-1:saved;
   const rows = heat.map(([d,slots])=>{
     const day = ehDate(p,d,{weekday:'short'});
     const cells = slots.map((v,h)=>{
@@ -311,16 +314,18 @@ const ehHeatmap = (p) => {
       const text = `${time} · ${value}${partial?' · '+p._t('st.partial'):''}`;
       const intensity = Math.round(10+90*(max>0?v/max:0));
       const index = hours.push({key,time,value,partial})-1;
-      return `<button data-slot="${index}" aria-label="${ehEsc(text)}" title="${ehEsc(text)}" style="--level:${intensity}%"></button>`;
+      return `<button data-slot="${index}" aria-label="${ehEsc(text)}" title="${ehEsc(text)}" style="--level:${intensity}%" tabindex="${index===picked?0:-1}"${index===picked?' aria-pressed="true"':''}></button>`;
     });
     return `<span>${ehEsc(day)}</span>${cells.join('')}`;
   });
   p._coHours = hours;
+  p._coIndex = picked;
+  const now = hours[picked];
   const axis = Array.from({length:24},(_,h)=>`<em>${h%4?'':h}</em>`).join('');
   const legend = `<div class="co-scale"><span>0 kWh</span><i></i><span>${ehEsc(energy(max))}</span></div>`;
-  const step = (by,name,sign)=>`<button data-co-step="${by}" aria-label="${ehEsc(p._t(name))}">${sign}</button>`;
+  const step = (by,name,sign)=>`<button data-co-step="${by}" aria-label="${ehEsc(p._t(name))}"${hours[picked+by]?'':' disabled'}>${sign}</button>`;
   return p._box(title,range,`<div class="heat co-heat" role="group" aria-label="${ehEsc(title)}">${rows.join('')}<span></span>${axis}</div>
-    ${legend}<div class="co-cursor">${step(-1,'st.older','‹')}<div role="status"><span></span><b></b></div>${step(1,'st.newer','›')}</div>`);
+    ${legend}<div class="co-cursor">${step(-1,'st.older','‹')}<div role="status"><span>${ehEsc(now.time)}</span><b>${ehEsc(now.value+(now.partial?` · ${p._t('st.partial')}`:''))}</b></div>${step(1,'st.newer','›')}</div>`);
 };
 
 export const ehBindConsumption = (p,root) => {
@@ -335,16 +340,14 @@ export const ehBindConsumption = (p,root) => {
   const info = root.querySelector('.co-cursor [role=status]');
   const steps = [...root.querySelectorAll('[data-co-step]')];
   const hours = p._coHours;
-  let index = -1;
-  const show = (next,focus=false,remember=true)=>{
+  let index = p._coIndex;
+  const show = (next,focus=false)=>{
     if (!cells[next]) return;
-    if (index>=0) {
-      cells[index].tabIndex = -1;
-      cells[index].removeAttribute('aria-pressed');
-    }
+    cells[index].tabIndex = -1;
+    cells[index].removeAttribute('aria-pressed');
     index = next;
     const item = hours[index];
-    if (remember) p._coSlot = item.key;
+    p._coSlot = item.key;
     cells[index].tabIndex = 0;
     cells[index].setAttribute('aria-pressed','true');
     info.firstElementChild.textContent = item.time;
@@ -352,12 +355,11 @@ export const ehBindConsumption = (p,root) => {
     for (const step of steps) step.disabled = !cells[index+Number(step.dataset.coStep)];
     if (focus) cells[index].focus({preventScroll:true});
   };
-  cells.forEach((cell,i)=>{
-    cell.tabIndex = -1;
-    rcOn(cell, 'click',()=>show(i));
+  // One listener for the 168 hours.
+  rcOn(grid, 'click',e=>{
+    const cell = e.target.closest('[data-slot]');
+    if (cell) show(Number(cell.dataset.slot));
   });
-  const saved = hours.findIndex(h=>h.key===p._coSlot);
-  show(saved<0?hours.length-1:saved,false,false);
   for (const step of steps) rcOn(step, 'click',()=>show(index+Number(step.dataset.coStep)));
   rcOn(grid, 'keydown',e=>{
     const moves = {ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:cells.length-1};
