@@ -28,6 +28,7 @@ from .analytics.clearsky import CONDITION_CLOUDS, Plane, clearsky_power, cloud_f
 from .analytics.heating import Weather
 from .analytics.planning import price_at, price_series
 from .analytics.tariffs import normalize_color
+from .analytics.usages import MAX_CYCLE_GAP
 from .config import ANNOUNCED_ROLES, HOME_ROLES, MULTI_ROLES, TANK_FUELS, HubConfig, follow_gas_unit
 from .const import (
     CONF_ENTITIES,
@@ -427,7 +428,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_save(self) -> None:
         if not self.demo:
             await self.store.async_save(self.history.to_json())
-            if self.tracker.journal.last_id or self.tracker.journal.counts:
+            if self.tracker.journal.last_id or self.tracker.journal.counts or self.tracker.has_checkpoint:
                 await self.tracker.async_save()
 
     @callback
@@ -690,6 +691,36 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def power_of(self, entity_id: str | None) -> float | None:
         return power_kw(self.hass.states.get(entity_id)) if entity_id else None
+
+    def cycle_index(self, entity_id: str | None) -> float | None:
+        """Only cumulative energy sensors, never a restored or unrecognised value."""
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if not state or state.attributes.get("restored"):
+            return None
+        if state.attributes.get("unit_of_measurement") not in ENERGY_FACTORS:
+            return None
+        return _finite(energy_kwh(state))
+
+    def cycle_price(self, t: float, previous: float | None) -> tuple[float | None, float | None]:
+        """Use the live tariff; after a restart last_changed may just be the sensor's startup time."""
+        state = self._role_state("tariff_price")
+        price = _finite(_number(state))
+        changed = state.last_changed.timestamp() if price is not None else None
+        if price is None and self.reading:
+            price = self.reading.import_price
+        if previous is not None and price is not None and previous != price:
+            offer = contract_offer(self.cfg, self.installation)
+            if offer and offer.kind == "hphc":
+                now = dt_util.as_local(dt_util.utc_from_timestamp(t))
+                # Only a single HC/HP transition can occur during a short outage.
+                for start, end in offer.offpeak:
+                    for minute in (start, end):
+                        boundary = now.replace(hour=minute // 60 % 24, minute=minute % 60, second=0, microsecond=0)
+                        if boundary > now:
+                            boundary -= timedelta(days=1)
+                        if 0 <= t - boundary.timestamp() <= MAX_CYCLE_GAP:
+                            return price, boundary.timestamp()
+        return price, changed
 
     def meter_index(self, kind: str) -> tuple[float, str] | None:
         """The index of the main water or gas meter now, between two readings."""

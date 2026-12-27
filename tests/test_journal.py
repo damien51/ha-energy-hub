@@ -16,7 +16,7 @@ from custom_components.energy_hub.analytics.usages import Cycle, Draw
 from custom_components.energy_hub.const import DOMAIN
 from custom_components.energy_hub.demo_usages import journal as demo_journal
 from custom_components.energy_hub.journal import DAY, Journal
-from custom_components.energy_hub.usage_tracker import appliance_kind
+from custom_components.energy_hub.usage_tracker import UsageTracker, appliance_kind
 
 HOUR = 3600
 
@@ -176,6 +176,37 @@ async def test_a_wash_its_water_and_the_laundry_left_inside(hass: HomeAssistant,
     await hass.async_block_till_done()
     assert tracker.alerts(now) == []
     assert tracker.running(now) == []
+
+
+async def test_pending_wash_reloads_once_and_only_with_journal_enabled(hass: HomeAssistant, freezer, entry) -> None:
+    coordinator = entry.runtime_data
+    tracker = coordinator.tracker
+    start = dt_util.utcnow()
+    for minute in range(6):
+        await _at(hass, freezer, start + timedelta(minutes=minute), lave_linge=500 + minute % 2)
+    assert tracker.has_checkpoint
+    await coordinator.async_save()
+    tracker.stop()
+    freezer.move_to(start + timedelta(minutes=10))
+    restored = UsageTracker(hass, coordinator, True)
+    coordinator.tracker = restored
+    await restored.async_load()
+    restored.watch()
+    try:
+        assert restored.appliances["washer"].cycles.started == pytest.approx(start.timestamp(), abs=1, rel=0)
+        restored.tick(dt_util.utcnow().timestamp())
+        await _at(hass, freezer, start + timedelta(minutes=11), lave_linge=0)
+        freezer.move_to(start + timedelta(minutes=22))
+        restored.tick(dt_util.utcnow().timestamp())
+        (event,) = restored.journal.events
+        assert event["start"] == round(start.timestamp())
+        assert not restored._snapshot()["cycles"]
+        await _at(hass, freezer, start + timedelta(minutes=23), lave_linge=500)
+        restored.set_enabled(False)
+        assert "cycles" not in restored._snapshot()
+        await restored.async_save()
+    finally:
+        restored.stop()
 
 
 async def test_an_appliance_seen_on_the_main_meter(hass: HomeAssistant, freezer, entry) -> None:

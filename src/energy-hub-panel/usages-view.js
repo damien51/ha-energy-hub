@@ -69,7 +69,7 @@ const ehUseName = (p, e) => (e.name && e.kind !== 'meal' ? e.name : p._t(`us.kin
 const ehJournalRow = (p, e) => {
   const [colour, icon] = ehUse(e.kind);
   const kwh = (e.kwh || 0) + (e.gas_kwh || 0);
-  const used = [ehMinutes(p, (e.end - e.start) / 60), e.litres ? `${p._num(e.litres, 0)} L` : '', kwh ? p._kwh(kwh) : ''].filter(Boolean).join(' · ');
+  const used = [ehMinutes(p, (e.end - e.start) / 60), e.litres ? `${p._num(e.litres, 0)} L` : '', kwh ? `${p._num(kwh, 2)} kWh` : ''].filter(Boolean).join(' · ');
   const why = [e.kind === 'meal' ? e.name : '', e.steam ? p._t('us.steam') : '', e.maybe ? p._t('us.unsure') : ''].filter(Boolean).join(' · ');
   return `<div class="event use"><span class="k1">${ehEsc(p._time(e.start))}</span><span class="pa sm" style="${ehTint(colour)}">${ehIcon(icon, 15)}</span><div class="tt"><div class="a1">${ehEsc(ehUseName(p, e))}</div><div class="t3">${ehEsc([used, why].filter(Boolean).join(' · '))}</div></div><b>${e.eur != null ? ehEsc(p._eur(e.eur)) : ''}</b><button class="copy bare" data-use-delete="${e.id}" aria-label="${ehEsc(p._t('us.delete'))}" title="${ehEsc(p._t('us.delete'))}">${ehIcon('trash-can-outline', 16)}</button></div>`;
 };
