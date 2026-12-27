@@ -3,7 +3,7 @@
 // the integration's snapshot (websocket `energy_hub/subscribe`, pushed every 30 seconds).
 export const ENERGY_HUB_PANEL_VERSION = '2.2.2';
 // Keep the integration version intact. Core fingerprints this file on registration.
-export const EH_UI_REVISION = `${ENERGY_HUB_PANEL_VERSION}-ui.16`;
+export const EH_UI_REVISION = `${ENERGY_HUB_PANEL_VERSION}-ui.17`;
 
 // Copies text to the clipboard. The Clipboard API exists only in a secure context (HTTPS, localhost): over plain HTTP
 // (Home Assistant reached by its LAN address) it falls back to a hidden textarea and execCommand('copy'), then gives

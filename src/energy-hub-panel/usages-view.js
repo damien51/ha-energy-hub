@@ -294,8 +294,20 @@ export function ehFeature(p, tab, title, value, caption) {
   return `<div class="ui-feature"><div><h3>${ehEsc(title)}</h3><strong>${ehMeasure(value)}</strong><div class="hint">${ehEsc(caption)}</div></div>${ehIllustration(p, tab)}</div>`;
 }
 
+// A generic plug may be named after the appliance it measures. Keep this visual
+// fallback local to the overview; never change the consumer kind used for billing.
+function ehOverviewBadge(c) {
+  const name = c.name || '';
+  if (c.kind === 'heat_pump' || /\b(pompe à chaleur|pac|heat pump)\b/i.test(name)) return [EH_VIOLET, 'heat-pump-outline'];
+  if (c.kind === 'water_heater' || /\b(ballon ecs|chauffe[- ]eau|water heater)\b/i.test(name)) return [EH_BLUE, 'water-boiler'];
+  if (/lave[- ]vaisselle|dishwasher/i.test(name)) return [EH_TEAL, 'dishwasher'];
+  if (/lave[- ]linge|washing machine/i.test(name)) return [EH_BLUE, 'washing-machine'];
+  if (/s[eè]che[- ]linge|tumble dryer/i.test(name)) return ['#5985a6', 'tumble-dryer'];
+  return [c.color, c.icon];
+}
+
 // Values and directions come from _flow(), including a direct PV-to-storage path.
-export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, grid, battName, battState, full, socBar, cons }) {
+export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, grid, battName, battState, full, socBar, cons, canOpen }) {
   const node = (key, icon, colour, title, value, caption, extra = '') =>
     `<div class="ui-node ${key}"><span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 21)}</span><div><div class="t1">${ehEsc(title)}</div><strong>${ehMeasure(value)}</strong>${extra}<div class="t3">${ehEsc(caption)}</div></div></div>`;
   const wire = (path, kw, colour) => {
@@ -305,28 +317,42 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
       ${active ? `<path class="ui-pulse" d="${path}" stroke="${paint}" stroke-width="4" vector-effect="non-scaling-stroke" style="animation-direction:${kw < 0 ? 'reverse' : 'normal'};animation-duration:${Math.max(.7, 2.4 - Math.abs(kw) * .3)}s"/>` : ''}</g>`;
   };
   const gridState = grid < -.02 ? 'exporting' : grid > .02 ? 'importing' : 'idle';
-  const main = cons[0];
+  const main = cons.find(c => Number.isFinite(c.kw) && c.kw > .02);
+  let active = '';
+  if (main) {
+    const [colour, icon] = ehOverviewBadge(main);
+    const today = main.kwh == null ? '' : `${p._kwh(main.kwh)} ${p._t('today')}`;
+    const tag = canOpen ? 'button' : 'div';
+    active = `<${tag} class="ui-load ov-active"${canOpen ? ' data-tab="consumption"' : ''}>
+      <span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 20)}</span><span class="ov-name"><b>${ehEsc(main.name)}</b>
+      <span class="hint">${ehEsc(today || p._t('us.running'))}</span></span><strong>${ehMeasure(p._kw2(main.kw))}</strong>${canOpen ? ehIcon('chevron-right', 16) : ''}</${tag}>`;
+  }
+  const produced = p._data.today?.pv_kwh;
+  const batteryInk = L.battery_kw < -.05 ? EH_BLUE : EH_TEAL;
   return `<div class="ui-flow">
     <svg viewBox="0 0 360 224" preserveAspectRatio="none" fill="none" stroke-linecap="round" aria-hidden="true">
       ${wire('M180 48 V134', pvHome, EH_AMBER)}
       ${fleet && pvBattery > 0 ? wire('M156 35 Q47 35 47 120', pvBattery, EH_TEAL) : ''}
-      ${fleet ? wire('M175 130 H46', homeBattery, EH_TEAL) : ''}
+      ${fleet ? wire('M175 130 H46', homeBattery, homeBattery < 0 ? EH_BLUE : EH_TEAL) : ''}
       ${wire('M316 130 H184', grid, EH_BLUE)}
     </svg>
-    ${node('ui-pv','white-balance-sunny',EH_AMBER,p._t('solar'),p._kw(L.pv_kw),'')}
-    ${fleet ? node('ui-storage','battery-70',EH_TEAL,battName,fleet.soc == null ? '–' : p._pct(fleet.soc / 100),full || battState,socBar) : ''}
+    ${node('ui-pv','white-balance-sunny',EH_AMBER,p._t('solar'),p._kw(L.pv_kw),produced == null ? '' : `${p._kwh(produced)} ${p._t('today')}`)}
+    ${fleet ? node('ui-storage','battery-70',batteryInk,battName,fleet.soc == null ? '–' : p._pct(fleet.soc / 100),full || battState,socBar) : ''}
     <div class="ui-house">${ehIllustration(p, 'overview')}<div>${ehEsc(p._t('home'))}</div><strong>${ehMeasure(p._kw(L.load_kw))}</strong></div>
     ${node('ui-grid','transmission-tower',EH_BLUE,p._t('grid'),p._kw(L.grid_kw),L.grid_kw == null ? '' : p._t(gridState))}
-    </div>${main && main.kw > .02 ? `<div class="ui-load"><span class="pa" style="${ehTint(main.color)}">${ehIcon(main.icon, 19)}</span><div><b>${ehEsc(main.name)}</b><div class="hint">${ehEsc(p._kwh(main.kwh))} · ${ehEsc(p._t('today'))}</div></div><strong>${ehEsc(p._kw2(main.kw))}</strong></div>` : ''}`;
+    </div>${active}`;
 }
 
 export function ehDeviceList(p) {
   const list = p._consumers().sort((a,b) => (b.kwh ?? 0) - (a.kwh ?? 0));
   if (!list.length) return '';
   const max = Math.max(.001, ...list.map(c => c.kwh || 0));
-  const lines = list.map(c => `<div class="ui-load"><span class="pa" style="${ehTint(c.color)}">${ehIcon(c.icon, 18)}</span><div><b>${ehEsc(c.name)}</b>${ehStrip((c.kwh || 0) / max, c.color)}</div><div class="ui-reading"><b>${ehEsc(p._kwh(c.kwh))}</b><div class="hint">${ehEsc(p._kw2(c.kw))}</div></div></div>`);
+  const lines = list.map(c => {
+    const [colour, icon] = ehOverviewBadge(c);
+    return `<div class="ui-load"><span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 19)}</span><div><b>${ehEsc(c.name)}</b>${ehStrip((c.kwh || 0) / max, colour)}</div><div class="ui-reading"><b>${ehEsc(p._kwh(c.kwh))}</b><div class="hint">${ehEsc(p._kw2(c.kw))}</div></div></div>`;
+  });
   const extra = lines.length > 4 ? `<details data-ui-open="loads"${p._uiOpen?.has('loads') ? ' open' : ''}><summary>${ehEsc(p._t('mc.title'))} · +${lines.length - 4}</summary>${lines.slice(4).join('')}</details>` : '';
-  return p._box(p._t('mc.title'), p._t('periods.today'), lines.slice(0,4).join('') + extra);
+  return p._box(p._lang === 'fr' ? 'Appareils suivis' : p._t('mc.title'), p._t('periods.today'), lines.slice(0,4).join('') + extra);
 }
 
 // Keep gaps in the five-minute measurements visible, even on the compact profile.

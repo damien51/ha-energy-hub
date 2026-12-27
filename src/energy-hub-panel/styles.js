@@ -827,7 +827,7 @@ main[data-view=planner]{--pl-low:#159c7a;--pl-normal:#a7b6c8}
 .ui-flow{position:relative;isolation:isolate;width:100%;height:clamp(225px,25cqw,320px);margin:0 auto 8px;max-width:760px;text-align:center;container:flow / inline-size}
 .ui-flow:before{content:'';position:absolute;inset:0 -16px;background:radial-gradient(var(--edge) .9px,transparent 1.3px) center/14px 14px;z-index:-1}
 .ui-flow>svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
-.ui-pulse{stroke-dasharray:3 14;animation:travel 1.6s linear infinite}
+.ui-pulse{stroke-dasharray:7 10;animation:travel 1.6s linear infinite}
 @keyframes travel{to{stroke-dashoffset:-51}}
 .ui-node,.ui-house{position:absolute;display:flex;flex-direction:column;align-items:center;gap:5px;box-sizing:border-box}
 .ui-node{background:var(--surface);border:1px solid var(--edge);border-radius:15px;padding:10px 4px;box-shadow:var(--lift);min-width:22%;max-width:29%;overflow-wrap:anywhere}
@@ -836,7 +836,7 @@ main[data-view=planner]{--pl-low:#159c7a;--pl-normal:#a7b6c8}
 .ui-node .t3:not(:empty){margin-top:5px}
 .ui-pv{top:0;left:50%;transform:translateX(-50%);flex-direction:row;gap:10px;justify-content:center;max-width:60%;padding:8px 18px;min-width:30%;text-align:left}
 .ui-grid,.ui-storage{top:58%;transform:translateY(-50%)}.ui-storage{left:4%}.ui-grid{right:4%}
-.ui-house{left:50%;top:58%;transform:translate(-50%,-34%);width:32%;max-width:190px;gap:0}
+.ui-house{left:50%;top:58%;transform:translate(-50%,-34%);width:35%;max-width:210px;gap:0}
 .ui-house .ui-art{width:100%;margin-bottom:1px}.ui-house strong{font-size:clamp(23px,5cqw,32px);letter-spacing:-1px}
 @container flow (width < 490px){.ui-node{min-width:28%;padding:8px 3px}.ui-storage{left:0}.ui-grid{right:0}.ui-pv{padding:7px 14px}.ui-node .t1{font-size:12px}.ui-node strong{font-size:18px}}
 @container flow (width < 315px){.ui-node strong{font-size:16px}.ui-house strong{font-size:19px}.ui-node .pa{width:28px;height:28px}}
@@ -906,7 +906,6 @@ details[data-ui-open] summary{font-size:13px;color:var(--action);cursor:pointer;
   .ui-pair:not(.ui-expanded){grid-template-columns:minmax(0,1.66fr) minmax(345px,1fr)}
   .ui-duo:has(> :nth-child(2)),.ui-roofs:has(>.ui-side:last-child:not(:empty)){grid-template-columns:repeat(2,minmax(0,1fr))}
   .ui-expanded>.ui-side{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
-  .ui-pair:not(.ui-expanded)>.ui-diagram:not(:has(.flow)){align-self:stretch;display:flex;flex-direction:column;justify-content:space-between}
 }
 @container hub (width < 700px){
   main{padding:12px calc(12px + var(--ph-r,0px)) 28px calc(12px + var(--ph-l,0px));gap:10px}.ui-pair,.ui-side,.ui-duo,.ui-roofs{gap:10px}
@@ -931,6 +930,101 @@ details[data-ui-open] summary{font-size:13px;color:var(--action);cursor:pointer;
   main{padding-inline:calc(8px + var(--ph-l,0px)) calc(8px + var(--ph-r,0px))}.box{padding:12px 10px}.tile{align-items:flex-start;flex-direction:column}
   .mvals b,.kpis.n3 .k2{font-size:15px}.kpis.n3{gap:4px}.kpis.n3 .kpi{padding:6px}
   .ui-diagram .hd{gap:5px}.ui-status{font-size:11px;padding:5px 7px}
+}
+/* Solar overview. On phones the hourly chart follows the four daily values. */
+.ov-layout,.ov-top,.ov-side,.ov-bottom{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;align-items:start}
+.ov-layout{overflow-wrap:anywhere;--ov-columns:minmax(0,1.66fr) minmax(350px,1fr)}
+.ov-layout .ui-diagram{min-width:0}
+.ov-layout .ui-flow{height:clamp(225px,25cqw,285px);margin-bottom:5px}
+.ov-layout .ui-house .ui-art{max-height:116px}
+.ov-layout .ui-pv .t3{margin-top:0}
+.ov-layout .ui-grid,.ov-layout .ui-storage{max-width:27%;min-width:23%}
+.ov-layout .ui-storage .soc{min-width:46px;margin:5px auto 0}
+.ov-layout .ui-load .pa{width:34px;height:34px}
+.ov-active{width:100%;text-align:start;background:none;border:0;border-top:1px solid var(--edge);font:inherit;color:var(--ink);box-sizing:border-box}
+button.ov-active{cursor:pointer}
+.ov-active .ov-name{flex:1;min-width:0}
+.ov-active .hint{display:block;margin-top:2px}
+.ov-active strong,.ov-layout .ui-reading{white-space:nowrap}
+.ov-active>.ic{color:var(--muted)}
+.ov-active:hover>.ic,.ov-card:hover>.ov-go{color:var(--action)}
+.ov-side{align-content:start}
+.box.ov-stats{padding:0;overflow:hidden}
+.ov-stats .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--edge)}
+.ov-stats .kpi{background:var(--surface);border-radius:0;padding:12px 14px}
+.ov-stats .k2{font-size:clamp(23px,2.4cqw,28px);line-height:1.2;margin:5px 0 3px}
+.ov-stats .k1{font-size:12px;line-height:1.3}
+.ov-stats details{border-top:1px solid var(--edge)}
+.ov-stats details[data-ui-open] summary{list-style:none;padding:9px 14px;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:550}
+.ov-stats summary::-webkit-details-marker{display:none}
+.ov-stats details[open] summary .ic{transform:rotate(90deg)}
+.ov-stats details .kpis{border-top:1px solid var(--edge)}
+.ov-card{position:relative;min-width:0}
+.ov-card:has(.ov-go) .hd{padding-inline-end:26px}
+.ov-go{position:absolute;inset:0;display:flex;align-items:start;justify-content:flex-end;color:var(--muted);background:none;border:0;border-radius:17px;padding:18px 14px;cursor:pointer;width:100%;height:100%}
+.ov-card:has(.ov-go:hover)>.box{border-color:color-mix(in srgb,var(--action) 45%,var(--edge))}
+.ov-card details{position:relative;z-index:1}
+.ov-card .hd{margin-bottom:8px}
+.ov-card .ui-load{min-width:0}
+.ov-card .ui-reading{font-size:14px}
+.ov-card .ui-reading .hint{margin-top:2px}
+.ov-budget .mrow3{grid-template-columns:10px minmax(0,1fr) auto auto;gap:7px;padding:3px 0}
+.ov-budget .mrow3 .hint:empty{display:none}
+.ov-budget .mrow3 b{font-weight:650}
+.ov-budget .alltop{margin-bottom:5px}
+.ov-budget .alltop>b{font-size:27px}
+.ov-budget .alltop .right b{font-size:14px}
+.ov-layout .ui-chart{min-width:0;container:ov-chart / inline-size}
+.ov-layout .ui-chart:not(:has(.ui-chart-mode))>.box{padding-bottom:14px}
+.ov-period{font:inherit;font-weight:550;font-size:13px;border:0;border-radius:9px;padding:7px 8px;min-height:34px;max-width:100%;color:var(--action);background:var(--soft);cursor:pointer}
+.ov-period:focus-visible{outline:2px solid var(--action)}
+.ov-hours .hd{margin-bottom:6px}
+.ov-hours .legend{margin:0 0 4px}
+.ov-hours .legend .hint{margin-inline-start:auto}
+.ov-hours .sw{border-radius:50%;width:9px;height:9px}
+.ov-hours .ui-detail:not(:empty){border-radius:10px;padding:9px;background:var(--soft);font-weight:550;text-align:center;color:var(--ink)}
+.ov-hours .sbar:focus-visible>rect:first-of-type{stroke:var(--action);stroke-width:1}
+.ov-layout .ui-chart-mode{min-height:34px;bottom:8px}
+@container ov-chart (width >= 500px){
+  .ov-hours .ui-hours{max-height:260px}
+  .ov-hours .svgt{font-size:8px}
+}
+@container hub (width >= 900px){
+  .ov-layout:not(.ov-detailed) .ov-top,.ov-bottom:has(>:nth-child(2)){grid-template-columns:var(--ov-columns)}
+  .ov-layout:not(.ov-detailed) .ov-top .ui-diagram{display:flex;flex-direction:column;align-self:stretch}
+  .ov-layout .ui-flow{margin-block:auto}
+  .ov-layout .ov-active{margin-top:6px}
+  .ov-detailed .ov-side:has(.ov-budget){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container hub (width < 900px){
+  .ov-top,.ov-side,.ov-bottom{display:contents}
+  .ov-layout{gap:10px}
+  .ov-budget{order:1}.ov-consumption{order:2}
+  .ov-layout .ui-flow{height:clamp(225px,42cqw,285px)}
+  .ov-layout .ui-chart .ov-hours .ui-hours{max-height:258px}
+}
+@container flow (width < 490px){
+  .ov-layout .ui-pv .t3{display:none}
+  .ov-layout .ui-storage,.ov-layout .ui-grid{min-width:28%;max-width:30%}
+  .ov-layout .ui-node .t3{font-size:11px}
+}
+@container hub (width < 550px){
+  .ov-stats .kpi{padding:11px 9px}
+  .ov-stats .k1{font-size:11.5px;gap:5px}
+  .ov-stats .k1 .pa{width:21px;height:21px}
+  .ov-active,.ov-card .ui-load{font-size:13px;gap:8px}
+  .ov-active strong{font-size:18px}
+  .ov-go{padding:15px 11px}
+  .ov-layout .ui-chart .hd{gap:6px}
+  .ov-period{font-size:12px;padding:6px}
+  .ov-layout .ui-chart-mode{font-size:11.5px}
+  .ov-hours .svgt{font-size:11px}
+}
+@container hub (width < 375px){
+  .ov-stats .k1{font-size:11px}.ov-stats .k3{font-size:11px}
+  .ov-stats .k2{font-size:20px}
+  .ov-layout .ui-chart h3{font-size:14px}
+  .ov-card .ui-reading{font-size:13px}
 }
 /* Settings: keep the module order from the draft, including when the two groups swap. */
 [data-view=settings]{overflow-wrap:anywhere;--st-blue:#2d81e7}
