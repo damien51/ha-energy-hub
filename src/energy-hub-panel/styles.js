@@ -825,7 +825,7 @@ main[data-view=planner]{--pl-low:#159c7a;--pl-normal:#a7b6c8}
 .ui-diagram{background:radial-gradient(ellipse at center,var(--soft),transparent 74%),var(--surface);overflow:hidden}
 .ui-diagram .hd{margin-bottom:4px}
 .ui-flow{position:relative;isolation:isolate;width:100%;height:clamp(225px,25cqw,320px);margin:0 auto 8px;max-width:760px;text-align:center;container:flow / inline-size}
-.ui-flow:before{content:'';position:absolute;inset:0 -16px;background:radial-gradient(var(--edge) .9px,transparent 1.3px) center/14px 14px;z-index:-1}
+.ui-flow:before{content:'';position:absolute;inset:0;background:radial-gradient(var(--edge) .9px,transparent 1.3px) center/14px 14px;z-index:-1}
 .ui-flow>svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 .ui-pulse{stroke-dasharray:7 10;animation:travel 1.6s linear infinite}
 @keyframes travel{to{stroke-dashoffset:-51}}
@@ -953,7 +953,8 @@ button.ov-active{cursor:pointer}
 .ov-stats .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--edge)}
 .ov-stats .kpi{background:var(--surface);border-radius:0;padding:12px 14px}
 .ov-stats .k2{font-size:clamp(23px,2.4cqw,28px);line-height:1.2;margin:5px 0 3px}
-.ov-stats .k1{font-size:12px;line-height:1.3}
+.ov-stats .k1{display:flex;align-items:center;gap:6px;color:var(--ink);font-weight:550;font-size:12px;line-height:1.3}
+.ov-stats .k1 .pa{width:24px;height:24px;border-radius:8px}
 .ov-stats details{border-top:1px solid var(--edge)}
 .ov-stats details[data-ui-open] summary{list-style:none;padding:9px 14px;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:550}
 .ov-stats summary::-webkit-details-marker{display:none}
@@ -974,6 +975,9 @@ button.ov-active{cursor:pointer}
 .ov-budget .alltop{margin-bottom:5px}
 .ov-budget .alltop>b{font-size:27px}
 .ov-budget .alltop .right b{font-size:14px}
+.ov-budget .allbar{height:14px}
+.ov-budget .allbar>span+span{border-left:2px solid var(--surface);box-sizing:border-box}
+.ov-budget .allbar .ahead{background:repeating-linear-gradient(130deg,var(--soft) 0 5px,var(--edge) 5px 8px)}
 .ov-layout .ui-chart{min-width:0;container:ov-chart / inline-size}
 .ov-layout .ui-chart:not(:has(.ui-chart-mode))>.box{padding-bottom:14px}
 .ov-period{font:inherit;font-weight:550;font-size:13px;border:0;border-radius:9px;padding:7px 8px;min-height:34px;max-width:100%;color:var(--action);background:var(--soft);cursor:pointer}
@@ -992,7 +996,7 @@ button.ov-active{cursor:pointer}
 @container hub (width >= 900px){
   .ov-layout:not(.ov-detailed) .ov-top,.ov-bottom:has(>:nth-child(2)){grid-template-columns:var(--ov-columns)}
   .ov-layout:not(.ov-detailed) .ov-top .ui-diagram{display:flex;flex-direction:column;align-self:stretch}
-  .ov-layout .ui-flow{margin-block:auto}
+  .ov-layout .ui-flow{margin-block:auto;flex:1 0 auto;max-height:335px}
   .ov-layout .ov-active{margin-top:6px}
   .ov-detailed .ov-side:has(.ov-budget){grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -1021,7 +1025,7 @@ button.ov-active{cursor:pointer}
   .ov-hours .svgt{font-size:11px}
 }
 @container hub (width < 375px){
-  .ov-stats .k1{font-size:11px}.ov-stats .k3{font-size:11px}
+  .ov-stats .k1{font-size:10px;gap:3px}.ov-stats .k3{font-size:11px}
   .ov-stats .k2{font-size:20px}
   .ov-layout .ui-chart h3{font-size:14px}
   .ov-card .ui-reading{font-size:13px}
