@@ -1,5 +1,5 @@
 // ── energy-hub-panel ─────────────────────────────────────────────────────────
-import { EH_ICONS, ehCopyText, EH_UI_REVISION } from "./core.js";
+import { EH_ICONS, ehChartPointer, ehCopyText, EH_UI_REVISION } from "./core.js";
 import { EH_I18N, EH_LANGS } from "./strings.js";
 import { EH_AMBER, EH_BLUE, EH_GREEN, EH_OK, EH_RED, EH_REST, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehInk, ehPill, ehTicks, ehTint } from "./colours-helpers.js";
 import { ehBindEnergies, ehCalendarMonth, ehThisMonth, ehStrip } from "./energies-view.js";
@@ -1167,21 +1167,7 @@ export class EnergyHubPanel extends HTMLElement {
       const at = (e.clientX-rect.left)*366/rect.width;
       show(rows.reduce((best,r,i)=>Math.abs(x(r.t)-at)<Math.abs(x(rows[best].t)-at)?i:best,0));
     };
-    let start;
-    rcOn(graph, 'pointerdown',e=>{
-      if (!e.isPrimary || e.button!==0) return;
-      start = index;
-      graph.setPointerCapture(e.pointerId);
-      this._chartPointer = e.pointerId;
-      pick(e);
-    });
-    rcOn(graph, 'pointermove',e=>{ if (graph.hasPointerCapture(e.pointerId)) pick(e); });
-    rcOn(graph, 'pointercancel',e=>{ if (e.pointerId===this._chartPointer) show(start); });
-    rcOn(graph, 'lostpointercapture',e=>{
-      if (e.pointerId!==this._chartPointer) return;
-      this._chartPointer = null;
-      if (this._renderLater) this._deferRender();
-    });
+    ehChartPointer(this, graph, pick, () => index, show, false);
     rcOn(graph, 'keydown',e=>{
       const to = {Home:0,End:last,Escape:last,ArrowLeft:index-1,ArrowRight:index+1,ArrowUp:index+1,ArrowDown:index-1}[e.key];
       if (Number.isInteger(to)) { e.preventDefault(); show(to); }

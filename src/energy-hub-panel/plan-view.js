@@ -6,6 +6,7 @@ import { ehHousehold } from "./home-view.js";
 import { ehSpan } from "./machines-view.js";
 import { ehDisplayName, ehIllustration } from "./usages-view.js";
 import { rcOn } from "./in-place-redraw.js";
+import { ehChartPointer } from "./core.js";
 
 const EH_LEVEL = { cheap: 'var(--pl-low)', normal: 'var(--pl-normal)', dear: EH_RED };
 const EH_SUN = '#F2B632';
@@ -151,23 +152,7 @@ const ehBindPlanChart = (p, graph) => {
     const next = centers.reduce((best, at, i) => Math.abs(at - x) < Math.abs(centers[best] - x) ? i : best, 0);
     if (next !== index) show(next);
   };
-  let start;
-  rcOn(graph, 'pointerdown', e => {
-    if (!e.isPrimary || e.button !== 0) return;
-    start = index;
-    graph.setPointerCapture(e.pointerId);
-    p._chartPointer = e.pointerId;
-    pick(e);
-  });
-  rcOn(graph, 'pointermove', e => {
-    if (e.pointerType === 'mouse' || graph.hasPointerCapture(e.pointerId)) pick(e);
-  });
-  rcOn(graph, 'pointercancel', e => { if (p._chartPointer === e.pointerId) show(start); });
-  rcOn(graph, 'lostpointercapture', e => {
-    if (p._chartPointer !== e.pointerId) return;
-    p._chartPointer = null;
-    if (p._renderLater) p._deferRender();
-  });
+  ehChartPointer(p, graph, pick, () => index, show);
   rcOn(graph, 'keydown', e => {
     const i = { Home: 0, End: last, ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, ArrowDown: index - 1 }[e.key];
     if (Number.isInteger(i)) { e.preventDefault(); show(i); }

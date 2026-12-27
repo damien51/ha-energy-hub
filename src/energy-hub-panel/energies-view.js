@@ -5,6 +5,7 @@ import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_VIOLET, ehEsc, ehIcon, ehInk, ehTi
 import { ehHousehold } from "./home-view.js";
 import { ehFeature } from "./usages-view.js";
 import { rcOn } from "./in-place-redraw.js";
+import { ehChartPointer } from "./core.js";
 
 const EH_ENERGY = { electricity: [EH_AMBER, 'flash-outline'], water: [EH_BLUE, 'water-outline'], gas: [EH_VIOLET, 'fire'], tank: [EH_VIOLET, 'propane-tank-outline'] };
 const ehUnits = (p) => ({ ...Object.fromEntries((p._data.utilities?.items || []).map((i) => [i.kind, i.unit])), tank: p._data.heating?.tank?.unit });
@@ -208,23 +209,7 @@ const ehBindBudgetChart = (p, graph) => {
     const distance = pt => Math.abs(Number(pt.dataset.bdX) - x);
     show(points.reduce((best, pt, i) => distance(pt) < distance(points[best]) ? i : best, 0));
   };
-  let start;
-  rcOn(graph, 'pointerdown', e => {
-    if (!e.isPrimary || e.button !== 0) return;
-    start = index;
-    graph.setPointerCapture(e.pointerId);
-    p._chartPointer = e.pointerId;
-    pick(e);
-  });
-  rcOn(graph, 'pointermove', e => {
-    if (e.pointerType === 'mouse' || graph.hasPointerCapture(e.pointerId)) pick(e);
-  });
-  rcOn(graph, 'pointercancel', e => { if (p._chartPointer === e.pointerId) show(start); });
-  rcOn(graph, 'lostpointercapture', e => {
-    if (p._chartPointer !== e.pointerId) return;
-    p._chartPointer = null;
-    if (p._renderLater) p._deferRender();
-  });
+  ehChartPointer(p, graph, pick, () => index, show);
   rcOn(graph, 'keydown', e => {
     const next = { Home: 0, End: last, Escape: initial, ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, ArrowDown: index - 1 }[e.key];
     if (Number.isInteger(next)) { e.preventDefault(); show(next); }
