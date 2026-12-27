@@ -492,6 +492,8 @@ def _meters(
                 "age": ages.get(entity_id or ""),
             }
         )
+        if kind != "electricity" and (totals := household.supplier_totals(inst, reading, kind)):
+            out[-1]["supplier"] = totals
     return out
 
 

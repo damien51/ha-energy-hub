@@ -6,7 +6,7 @@ import { EH_AMBER, EH_OK, EH_TEAL, ehEsc, ehInk } from "./colours-helpers.js";
 import { rcOn } from "./in-place-redraw.js";
 
 const EH_CURVE_W = 660;
-export const ehSpan = (p, minutes) => {
+export const ehSpan = (_p, minutes) => {
   const n = Math.max(1, Math.round(minutes));
   if (n < 60) return `${n} min`;
   return `${Math.floor(n/60)} h${n%60 ? ` ${String(n%60).padStart(2,'0')}` : ''}`;

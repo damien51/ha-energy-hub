@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Kompaktais skats",
+    "detailed": "Detalizēta plūsma",
+    "refresh": "Atsvaidzināt",
+    "panel": "panelis",
+    "best_panel": "Šodienas labākais panelis",
+    "waiting_sun": "Gaida saules enerģijas ražošanu",
+    "stored": "Uzkrātā enerģija",
+    "above_reserve": "Pieejams virs rezerves",
+    "at_reserve": "Rezerves līmenī",
+    "available": "Pieejami: {a}/{b}",
+    "assigned": "Piešķirti: {a}/{b}",
+    "duration": "Ilgums",
+    "same_days": "tās pašas dienas",
+    "readings": "Rādījumu summa",
+    "gap": "Starpība",
+    "estimated_cost": "Aptuvenās izmaksas",
+    "rolling": "Slīdošie periodi",
+    "days": "{n} d"
+  },
   "title": "Enerģija",
   "tabs": {
     "overview": "Pārskats",

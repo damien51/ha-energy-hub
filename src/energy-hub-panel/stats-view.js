@@ -300,11 +300,11 @@ export const ehStatistics = (p, chosen = p._stats?.answer?.kinds[0]) => {
   const litres = s.kind === 'water' && s.unit === 'm³' && w.span !== 'year';
   const money = !!(st.eur && chosen.eur);
   const tools = ehMeterControls(p,w,litres?'L':s.unit,chosen.eur,money);
-  const compare = w.span === 'week' && w.bars.some(b => b.used == null || b.partial) ? (p._lang === 'fr' ? ' · mêmes jours' : ' · same days') : '';
+  const compare = w.span === 'week' && w.bars.some(b => b.used == null || b.partial) ? ` · ${p._t('ui.same_days')}` : '';
   const change = !money && w.change != null ? `<span class="mc-change">${ehEsc(`${ehSigned(p,w.change)} · ${p._t(`st.ref_${w.ref}`)}${compare}`)}</span>` : '';
   const used = litres && w.used != null ? `${p._num(w.used * 1000,0)} L` : ehVolume(p, w.used, s.unit);
   const price = w.eur == null ? '–' : p._eur(w.eur);
-  const sum = s.late && w.span !== 'week' ? `<span>${p._lang === 'fr' ? 'Somme des relevés' : 'Sum of readings'}</span>` : '';
+  const sum = s.late && w.span !== 'week' ? `<span>${ehEsc(p._t('ui.readings'))}</span>` : '';
   const total = `<div class="mc-total">${sum}<strong>${ehMeasure(money ? price : used)}</strong><span>${ehEsc(money ? used : w.eur != null ? price : '')}</span>${change}</div>`;
   const note = s.spread ? `<div class="hint">${ehEsc(p._t('st.spread'))}</div>` : '';
   return `<div class="mc-history" data-history="${ehEsc(s.kind)}">${tools}${total}${ehStatChart(p, chosen.eur ? s : { ...s, eur: null }, w, st)}${ehStatDay(p, s, w, st)}${note}</div>`;
@@ -380,5 +380,5 @@ export const ehBindStats = (p, root) => {
   on('unit', (unit,st) => set(st,{ eur: unit === 'eur' }));
   on('step', (by,st) => set(st,{ day: null, back: { ...st.back, [st.span]: Number(by) ? Math.max(st.back[st.span] + Number(by), 0) : 0 } }));
   on('sync', (button) => ehSyncMeter(p, button));
-  on('bar', (at,st,key) => ehPickBar(p, Number(at),key));
+  on('bar', (at,_st,key) => ehPickBar(p, Number(at),key));
 };

@@ -1,5 +1,5 @@
 // ── energy-hub-panel ─────────────────────────────────────────────────────────
-import { EH_ICONS, ehChartPointer, ehCopyText, EH_UI_REVISION } from "./core.js";
+import { EH_ICONS, ENERGY_HUB_PANEL_VERSION, ehChartPointer, ehCopyText } from "./core.js";
 import { EH_I18N, EH_LANGS } from "./strings.js";
 import { EH_AMBER, EH_BLUE, EH_GREEN, EH_OK, EH_RED, EH_REST, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehInk, ehPill, ehTicks, ehTint } from "./colours-helpers.js";
 import { ehBindEnergies, ehCalendarMonth, ehThisMonth, ehStrip } from "./energies-view.js";
@@ -8,7 +8,7 @@ import { ehAlertsTab, ehHeader, ehModuleChoice, ehModuleLayout, ehTabs } from ".
 import { ehAlertRow, ehBindHousehold, ehHouseholdSettings } from "./household-settings.js";
 import { ehLookAt, ehMoment } from "./now-view.js";
 import { ehHeating } from "./heating-view.js";
-import { ehHomeBudget, ehHomeConsumption, ehHomeMeters, ehHouseholdRules, ehHomeOverview, ehHour, ehStat, ehBindMeters, ehBindConsumption } from "./home-view.js";
+import { ehHomeBudget, ehHomeConsumption, ehHomeMeters, ehHouseholdRules, ehHomeOverview, ehHour, ehSegments, ehStat, ehBindMeters, ehBindConsumption } from "./home-view.js";
 import { ehBindPlan, ehPlanner, ehSimTab, ehSimulator, ehClock } from "./plan-view.js";
 import { EH_CSS, EH_UI_CSS } from "./styles.js";
 import { ehBindInvoices, ehInvoices } from "./invoices-view.js";
@@ -182,7 +182,7 @@ export class EnergyHubPanel extends HTMLElement {
     if (lang === 'en' || EH_I18N[lang] || this._loading === lang) return;
     this._loading = lang;
     try {
-      const res = await fetch(`/energy_hub_static/i18n/${lang}.json?v=${EH_UI_REVISION}`);
+      const res = await fetch(`/energy_hub_static/i18n/${lang}.json?v=${ENERGY_HUB_PANEL_VERSION}`);
       if (res.ok) {
         EH_I18N[lang] = await res.json();
         this._render();
@@ -469,24 +469,15 @@ export class EnergyHubPanel extends HTMLElement {
       ${kp(this._t('home'), this._kwh(T.load_kwh), ehEsc(`${this._t('grid')} · ${this._kwh(T.import_kwh)}`))}
       ${kp(this._t('self_consumption'), this._pct(T.self_consumption), trend(T.self_consumption, Y.self_consumption))}
       ${kp(this._t('saved'), this._eur(T.savings), ehEsc(this._t('resale', { v: this._eur(T.export_savings) })))}
-    </div><details data-ui-open="ov-extra"${this._uiOpen?.has('ov-extra') ? ' open' : ''}>
-      <summary>${ehEsc(this._t('self_sufficiency'))} · ${ehEsc(this._t('losses'))}${ehIcon('chevron-right', 15)}</summary>
-      <div class="kpis">
       ${kp(this._t('self_sufficiency'), this._pct(T.self_sufficiency), trend(T.self_sufficiency, Y.self_sufficiency))}
       ${kp(this._t('losses'), this._kwh(losses), ehEsc(this._t('of_day', { v: this._eur(losses * (d.finances.import_price || 0)), p: d.losses.today.potential ? this._pct(losses / d.losses.today.potential) : '–' })), losses > 0.3 ? 'var(--error-color,#db4437)' : '')}
-    </div></details></section>`;
-  }
-
-  _overviewPeriod() {
-    const label = this._lang === 'fr' ? 'Période du graphique' : this._t('periods.' + this._period);
-    return `<select class="ov-period" aria-label="${ehEsc(label)}">${['today','7d','30d','12m'].map(k =>
-      `<option value="${k}"${this._period === k ? ' selected' : ''}>${ehEsc(this._t(`periods.${k}`))}</option>`).join('')}</select>`;
+    </div></section>`;
   }
 
   _curve() {
     const d = this._data;
     const period = this._period;
-    const seg = this._overviewPeriod();
+    const seg = ehSegments(this);
     const chip = (c, label, dash) => `<span class="chip"><span style="width:14px;border-top:2px ${dash ? 'dashed' : 'solid'} ${c}"></span>${ehEsc(label)}</span>`;
     const cons = this._consumers();
     const consChips = cons.map((c) => `<span class="chip"><span style="width:12px;height:10px;border-radius:2px;background:${c.color};opacity:.7"></span>${ehEsc(c.name)}</span>`).join('');
@@ -741,27 +732,29 @@ export class EnergyHubPanel extends HTMLElement {
     hours.forEach(({grid,pv,gridMinutes,pvMinutes},i) => {
       const x = 33 + i*13.5;
       if (i%4 === 0) bars += `<text class="svgt" x="${x}" y="143" text-anchor="middle">${ehEsc(ehHour(this,i))}</text>`;
-      if (pv != null) path += `${i && hours[i-1].pv != null ? 'L':'M'}${x} ${y(pv)}`;
+      // An hour going on has only a part of its energy: drawn on the line, it would look like a collapse.
+      const current = i === Math.floor(this._minute(now)/60);
+      if (pv != null && !(current && pvMinutes < 60)) path += `${i && hours[i-1].pv != null ? 'L':'M'}${x} ${y(pv)}`;
       if (!gridMinutes && !pvMinutes) return;
       const partial = gridMinutes < 60 || pvMinutes < 60;
       const words = [`${ehHour(this,i)} – ${ehHour(this,(i+1)%24)}`,label('grid',grid),label('solar',pv),partial ? this._t('st.partial') : ''].filter(Boolean).join(' · ');
       if (this._uiHour === i) readout = words;
-      bars += `<g role="button" class="sbar" tabindex="0" data-ui-hour="${i}" aria-label="${ehEsc(words)}" aria-pressed="${i===this._uiHour}"><title>${ehEsc(words)}</title><rect x="${x-6.75}" width="13.5" height="128" fill="${this._uiHour === i ? 'var(--edge)' : 'transparent'}"/>${grid == null ? '' : `<rect x="${x-5}" y="${y(grid)}" width="10" height="${126-y(grid)}" rx="2.5" fill="url(#ui-import)"/>`}</g>`;
+      bars += `<g role="button" class="sbar" tabindex="0" data-ui-hour="${i}" aria-label="${ehEsc(words)}" aria-pressed="${i===this._uiHour}"><title>${ehEsc(words)}</title><rect x="${x-6.75}" width="13.5" height="128" fill="${this._uiHour === i ? 'var(--edge)' : 'transparent'}"/>${grid == null ? '' : `<rect x="${x-5}" y="${y(grid)}" width="10" height="${126-y(grid)}" rx="2.5" fill="url(#ui-import)"${current ? ' opacity=".5"' : ''}/>`}</g>`;
     });
     const axis = ticks.map(t=>`<path d="M25 ${y(t)}H353" stroke="var(--edge)"/><text class="svgt" x="21" y="${+y(t)+3}" text-anchor="end">${this._num(t,Number.isInteger(t)?0:high<.5?2:1)}</text>`).join('');
     const chip = (key,c)=>`<span class="chip"><i class="sw" style="background:${c}"></i>${ehEsc(this._t(key))}</span>`;
     const svg = `<svg class="ui-hours" viewBox="0 0 360 150" role="group" aria-label="${ehEsc(this._t('hv.hourly'))}"><defs><linearGradient id="ui-import" x2="0" y2="1"><stop stop-color="${EH_BLUE}"/><stop offset="1" stop-color="${EH_BLUE}" stop-opacity=".58"/></linearGradient></defs>${axis}${bars}<path d="${path}" fill="none" stroke="var(--sun)" stroke-width="2.4" stroke-linejoin="round" pointer-events="none"/></svg>`;
-    const title = this._lang === 'fr' ? 'Énergie par heure' : this._t('hv.hourly');
-    return `<section class="box ov-hours"><div class="hd"><h3>${ehEsc(title)}</h3>${this._overviewPeriod()}</div>
+    const title = this._t('hv.hourly');
+    return `<section class="box ov-hours"><div class="hd"><h3>${ehEsc(title)}</h3>${ehSegments(this)}</div>
       <div class="legend">${chip('grid',EH_BLUE)}${chip('solar','var(--sun)')}<span class="hint">kWh</span></div>
       ${svg}<output class="ui-detail">${ehEsc(readout)}</output></section>`;
   }
 
   _overview() {
-    const detailed = !!this._uiDetailed;
+    const detailed = !this._uiCompact;
     const title = ehEsc(this._t('energy_flow'));
-    const mode = this._lang === 'fr' ? (detailed ? 'Vue compacte' : 'Flux détaillé') : this._t('energy_flow');
-    const tool = `<button type="button" class="ui-mode" data-ui-mode aria-pressed="${detailed}" title="${ehEsc(mode)}" aria-label="${ehEsc(mode)}">${ehIcon(detailed ? 'minus' : 'plus', 18)}</button>`;
+    const mode = this._t(detailed ? 'ui.compact' : 'ui.detailed');
+    const tool = `<button type="button" class="ui-mode" data-ui-mode title="${ehEsc(mode)}" aria-label="${ehEsc(mode)}">${ehIcon(detailed ? 'minus' : 'plus', 18)}</button>`;
     const visible = new Set(ehTabs(this._data, this._hass?.user?.is_admin).map(([k]) => k));
     const card = (tab, html) => {
       if (!html) return '';
@@ -771,7 +764,7 @@ export class EnergyHubPanel extends HTMLElement {
     const flow = `<section class="box ui-diagram"><div class="hd"><h3>${title}</h3><span class="ui-status">${ehEsc(this._t('hs.live'))}</span>${tool}</div>${this._flow(!detailed,visible.has('consumption'))}</section>`;
     const { look, month } = ehLookAt(this, true);
     const devices = ehDeviceList(this);
-    const hourly = !this._uiChart && this._period === 'today' ? this._hourly() : '';
+    const hourly = this._uiHourly && this._period === 'today' ? this._hourly() : '';
     if (hourly) this._curveMeta = null;
     const chart = hourly || this._curve();
     const switcher = chart && this._period === 'today' ? `<button type="button" class="ui-chart-mode" data-ui-chart>${ehIcon(hourly ? 'chart-line':'chart-bar',16)}${ehEsc(this._t(hourly ? 'power':'hv.hourly'))} · ${hourly ? 'kW':'kWh'}</button>` : '';
@@ -814,20 +807,19 @@ export class EnergyHubPanel extends HTMLElement {
     const d = this._data;
     const P = d.production;
     const T = d.today;
-    const fr = this._lang === 'fr';
     const caption = T.expected_kwh == null ? this._t('periods.today') : `${this._t('forecast')} · ${this._kwh(T.expected_kwh)}`;
     const cap = d.inverter_max_kw && T.peak_kw >= .97*d.inverter_max_kw;
     const peakTime = T.peak_at ? ehClock(this,T.peak_at) : '';
     const kp = d.kwp == null ? '–' : this._t('kwp',{v:this._num(d.kwp,1)});
     const ratio = P.month_expected ? this._t('of_expected',{v:this._pct(P.month_kwh/P.month_expected)}) : '';
     const metrics = `<div class="kpis n2 pv-metrics">
-      ${ehStat(this._t('yield'),T.specific_yield == null ? '–' : `${ehSolarNumber(this,T.specific_yield,2)} kWh/${fr ? 'kWc' : 'kWp'}`)}
+      ${ehStat(this._t('yield'),T.specific_yield == null ? '–' : `${ehSolarNumber(this,T.specific_yield,2)} kWh/kWp`)}
       ${ehStat(this._t('pr'),this._pct(T.epi),this._t('pr_range',{v:'80 – 95 %'}))}</div>`;
     const profile = ehSolarProfile(this,metrics);
     let o = `<div class="ui-roofs"><div class="ui-side"><section class="box pv-today">
-      ${ehFeature(this,'production',fr ? 'Production du jour' : this._t('production'),ehSolarEnergy(this,T.pv_kwh),caption)}
+      ${ehFeature(this,'production',this._t('production'),ehSolarEnergy(this,T.pv_kwh),caption)}
       <div class="kpis n3">${ehStat(this._t('peak_day'),this._kw2(T.peak_kw),cap ? this._t('reached_limit') : peakTime,cap ? EH_RED : '')}
-      ${ehStat(this._t('power'),kp,d.kwp_estimated ? this._t('estimated') : fr ? 'installée' : this._t('installation_box'))}
+      ${ehStat(this._t('power'),kp,d.kwp_estimated ? this._t('estimated') : this._t('installation_box'))}
       ${ehStat(ehCalendarMonth(this),this._kwh(P.month_kwh),ratio)}</div></section>
       ${profile || `<section class="box">${metrics}</section>`}</div><div class="ui-side">`;
     // One roof per system when there are two (two arrays stay apart), a single roof otherwise.
@@ -840,10 +832,10 @@ export class EnergyHubPanel extends HTMLElement {
     const infoFor = u => {
       const pct = value(u);
       const amount = ehSolarEnergy(this,u.kwh);
-      const share = u.panels > 1 ? ` · ≈ ${ehSolarEnergy(this,perPanel(u))} / ${fr ? 'panneau' : 'panel'}` : '';
+      const share = u.panels > 1 ? ` · ≈ ${ehSolarEnergy(this,perPanel(u))} / ${this._t('ui.panel')}` : '';
       return `${u.name} · ${pct == null ? '–' : `${pct} %`} · ${amount}${share}${u.kw != null ? ` · ${this._kw2(u.kw)}` : ''}`;
     };
-    if (roofs.size) o += `<section class="box pv-roofs"><div class="hd"><h3>${ehEsc(fr ? 'Rendement par panneau' : this._t('roof'))}</h3><span class="hint">${ehEsc(this._t('periods.today'))}</span></div>`;
+    if (roofs.size) o += `<section class="box pv-roofs"><div class="hd"><h3>${ehEsc(this._t('roof'))}</h3><span class="hint">${ehEsc(this._t('periods.today'))}</span></div>`;
     roofs.forEach((units, sys) => {
       const { rows: rowsN, cols: per, cells } = this._roofLayout(units);
       let svg = `<svg viewBox="0 0 640 200" class="roof" role="img" aria-label="${ehEsc(this._t('roof'))}">`;
@@ -884,10 +876,10 @@ export class EnergyHubPanel extends HTMLElement {
       }).join('');
       const table = `<div class="ui-matrix ${per>6?'pv-many':''} ${per>10?'pv-wrap':''}" data-ui-system="${ehEsc(sys || 'main')}" style="--cols:${per}">${tiles}</div><output class="ui-detail">${ehEsc(detail)}</output>`;
       o += `<div class="pv-array"><div class="pv-name"><span class="pa" style="${ehTint(EH_AMBER)}">${ehIcon('solar-panel',17)}</span><b>${ehEsc(title)}</b><span class="hint">${cells.length} ${ehEsc(this._t('panels'))}</span></div>
-        ${table}<details data-ui-open="${key}"${this._uiOpen?.has(key) ? ' open' : ''}><summary>${ehEsc(fr ? 'Plan du toit' : this._t('roof'))}</summary>${svg}</details></div>`;
+        ${table}<details data-ui-open="${key}"${this._uiOpen?.has(key) ? ' open' : ''}><summary>${ehEsc(this._t('roof'))}</summary>${svg}</details></div>`;
     });
     if (roofs.size) {
-      const ref = best ? `${fr ? 'Référence du jour' : 'Daily reference'} · ${best.name} · ${ehSolarEnergy(this,perPanel(best))} = 100 %` : fr ? 'En attente de production' : 'Waiting for solar production';
+      const ref = best ? `${this._t('ui.best_panel')} · ${best.name} · ${ehSolarEnergy(this,perPanel(best))} = 100 %` : this._t('ui.waiting_sun');
       o += `<div class="legend"><span class="chip"><span class="sw" style="background:#ab6005"></span>≥ 92 %</span><span class="chip"><span class="sw" style="background:#f9ba57"></span>70 – 91 %</span><span class="chip"><span class="sw" style="background:${EH_RED}"></span>&lt; 70 %</span></div>
         <div class="pv-ref">${ehIcon('solar-power-variant',18)}${ehEsc(ref)}</div></section>`;
     }
@@ -977,31 +969,31 @@ export class EnergyHubPanel extends HTMLElement {
       return o;
     }
     if (B.items.length === 1) {
-      const b = selected, fr = this._lang === 'fr';
+      const b = selected;
       const known = Number.isFinite(b.soc) && b.capacity_kwh > 0;
       const energy = v => v == null ? '–' : v === 0 ? '0 kWh' : v < .1 ? `${this._num(v*1000,0)} Wh` : `${this._num(v,1)} kWh`;
       const stored = known ? energy(b.soc*b.capacity_kwh/100) : '–';
       const usable = known && b.reserve != null ? Math.max(0,b.soc-b.reserve)*b.capacity_kwh/100 : null;
       const reserve = b.reserve == null ? '' : this._t('reserve',{v:this._pct(b.reserve/100)});
       const capacity = [energy(b.capacity_kwh),b.capacity_estimated ? this._t('estimated') : '',reserve].filter(Boolean).join(' · ');
-      const available = usable === 0 ? (fr ? 'Réserve atteinte' : 'At reserve') : (fr ? 'Disponible hors réserve' : 'Above reserve');
+      const available = ehEsc(this._t(usable === 0 ? 'ui.at_reserve' : 'ui.above_reserve'));
       const state = b.power_kw == null && b.state === 'idle' ? '–' : this._t(b.state);
       const stats = ehStat(this._t('power'),this._batteryPower(b.power_kw))
         + ehStat(this._t('autonomy'),!known || b.autonomy_h == null ? '–' : b.autonomy_h === 0 ? '0 h' : `${this._num(b.autonomy_h,1)} h`)
         + ehStat(this._t('temperature'),b.temperature == null ? '–' : `${this._num(b.temperature,1)} °C`);
       const hero = `<section class="box bt-hero">
         <div class="hd"><h3><span class="pa" style="${ehTint(EH_TEAL)}">${ehIcon('battery-70',17)}</span>${ehEsc(b.name)}</h3><span class="ui-status ${b.state === 'discharging' ? 'bt-out' : ''}">${ehEsc(state)}</span></div>
-        <div class="ui-pack">${this._bigBattery(b)}<div><div class="k1">${fr ? 'Énergie stockée' : 'Stored energy'}</div><strong>${ehMeasure(stored)}</strong>
-        <div class="hint">${fr ? 'sur' : 'of'} ${ehEsc(capacity)}</div></div></div>
+        <div class="ui-pack">${this._bigBattery(b)}<div><div class="k1">${ehEsc(this._t('ui.stored'))}</div><strong>${ehMeasure(stored)}</strong>
+        <div class="hint">${ehEsc(this._t('nw.of',{v:capacity}))}</div></div></div>
         <div class="kpis n3">${stats}</div>
-        ${usable == null ? '' : `<div class="bt-info">${ehIcon('battery-70',16)}<span>${available}</span><b>${ehEsc(energy(usable))} ${usable === 0 && fr ? 'disponible' : ''}</b></div>`}</section>`;
+        ${usable == null ? '' : `<div class="bt-info">${ehIcon('battery-70',16)}<span>${available}</span><b>${ehEsc(energy(usable))}</b></div>`}</section>`;
       const platform = b.platform === 'zendure_ha' ? 'Zendure' : b.platform;
-      const origin = (value,estimated,plural) => value == null ? '' : fr ? `${estimated ? 'estimé' : 'mesuré'}${plural ? 's' : ''}` : estimated ? this._t('estimated') : this._t('measured_short');
-      const health = ehStat(this._t('health'),b.soh == null ? '–' : this._pct(b.soh/100, b.soh%1 ? 1 : 0),origin(b.soh,b.soh_estimated,false));
-      const cycles = ehStat(this._t('cycles'),this._num(b.cycles,0),origin(b.cycles,b.cycles_estimated,true));
+      const origin = (value,estimated) => value == null ? '' : estimated ? this._t('estimated') : this._t('measured_short');
+      const health = ehStat(this._t('health'),b.soh == null ? '–' : this._pct(b.soh/100, b.soh%1 ? 1 : 0),origin(b.soh,b.soh_estimated));
+      const cycles = ehStat(this._t('cycles'),this._num(b.cycles,0),origin(b.cycles,b.cycles_estimated));
       const efficiency = `<div class="split"><span>${ehEsc(this._t('rte'))} · ${ehEsc(this._t('days_30'))}</span><b>${ehEsc(this._pct(b.rte))}</b></div>${b.rte == null ? '' : ehStrip(b.rte,EH_TEAL)}`;
       const trend = b.soh_trend ? `<div class="split"><b>${ehEsc(this._t('soh_3y'))}</b><span>${ehEsc(this._t('per_year',{v:`${this._num(b.soh_trend.per_year,2)} %`}))}</span></div>${this._sohChart(b)}` : '';
-      const metrics = `<section class="box bt-health"><div class="hd"><h3>${fr ? 'État de la batterie' : ehEsc(this._t('health'))}</h3><span class="hint">${ehEsc([platform,this._t(`coupling.${b.coupling}`)].filter(Boolean).join(' · '))}</span></div>
+      const metrics = `<section class="box bt-health"><div class="hd"><h3>${ehEsc(this._t('health'))}</h3><span class="hint">${ehEsc([platform,this._t(`coupling.${b.coupling}`)].filter(Boolean).join(' · '))}</span></div>
         <div class="kpis n2">${health}${cycles}</div>${efficiency}${trend}</section>`;
       const detail = `<details class="bt-extra" data-ui-open="fleet"${this._uiOpen?.has('fleet') ? ' open':''}><summary>${ehEsc(this._t('fleet'))} · ${ehEsc(this._t('power'))}</summary>${o}
         ${!b.soh_trend ? `<div class="hint">${ehEsc(this._t('soh_3y'))} · ${ehEsc(this._t('learning_short'))}</div>` : ''}
@@ -1059,9 +1051,8 @@ export class EnergyHubPanel extends HTMLElement {
 
   // Power and energy totals belong to the fleet; use them only on a single-battery installation.
   _batteryDay(b) {
-    const fr = this._lang === 'fr';
     const today = this._data.today;
-    const level = fr ? 'Niveau' : this._t('soc');
+    const level = this._t('soc');
     const t0 = this._dayAt(0), midnight = this._dayAt(24);
     const points = new Map();
     const add = (t,key,value) => {
@@ -1130,7 +1121,7 @@ export class EnergyHubPanel extends HTMLElement {
     svg += `<g class="bt-pointer"><path d="M0 10V142" stroke="var(--muted)" stroke-dasharray="3 3"/><circle r="4" stroke="var(--surface)" stroke-width="1.5"/></g></svg>`;
     this._btView = {rows,x,y,mode};
     const hint = power ? `${unit} · + ${this._t('charging')} / − ${this._t('discharging')}` :
-      [fr ? 'Niveau de charge en %' : `${level} (%)`,b.reserve!=null ? this._t('reserve',{v:this._pct(b.reserve/100)}) : '',projection.length>1 ? this._t('projection_dashed') : ''].filter(Boolean).join(' · ');
+      [`${level} (%)`,b.reserve!=null ? this._t('reserve',{v:this._pct(b.reserve/100)}) : '',projection.length>1 ? this._t('projection_dashed') : ''].filter(Boolean).join(' · ');
     return `<section class="box bt-day">${head}${balance}<div class="hint">${ehEsc(hint)}</div>${svg}<output class="bt-read"></output></section>`;
   }
 
@@ -1205,7 +1196,7 @@ export class EnergyHubPanel extends HTMLElement {
     });
     const values = modules.map(m=>m.spread_mv).filter(Number.isFinite);
     const spread = values.length ? [...new Set([Math.min(...values),Math.max(...values)])].map(v=>this._num(v,0)).join(' – ') : '';
-    const note = spread ? `<div class="bt-info">${ehIcon('chart-line',16)}<span>${ehEsc(this._lang==='fr'?'Écart entre cellules':this._t('spread'))}</span><b>${spread} mV</b></div>` : '';
+    const note = spread ? `<div class="bt-info">${ehIcon('chart-line',16)}<span>${ehEsc(this._t('spread'))}</span><b>${spread} mV</b></div>` : '';
     return this._box(this._t('modules'), `${modules.length}`, `<div class="bt-modules">${tiles.join('')}</div>${note}`);
   }
 
@@ -1478,50 +1469,34 @@ export class EnergyHubPanel extends HTMLElement {
       return `<div class="billrow" role="group" aria-label="${ehEsc(label)}">
         <div class="barrow"><span>${ehEsc(this._t('without_solar'))}</span><div class="meter"><div style="width:${Math.max(0,p.without)/scale*100}%"></div></div><span>${this._eur(p.without)}</span></div>
         <div class="barrow"><span>${ehEsc(this._t('with_solar'))}</span><div class="meter"><div style="width:${Math.max(p.with,0)/scale*100}%"></div></div><span>${this._eur(p.with)}</span></div>
-        <div class="fn-read${saved<0?' loss':''}">${ehIcon('piggy-bank-outline',18)}<b>${ehEsc(saved<0 && this._lang==='fr'?`${this._eur(-saved)} de surcoût`:this._t('saved_amount',{v:this._eur(saved)}))}${p.with<0?` · ${ehEsc(this._t('credit'))}`:''}</b>${p.without>0?`<span>${this._pct(saved/p.without)}</span>`:''}</div></div>`;
+        <div class="fn-read${saved<0?' loss':''}">${ehIcon('piggy-bank-outline',18)}<b>${ehEsc(this._t('saved_amount',{v:this._eur(saved)}))}${p.with<0?` · ${ehEsc(this._t('credit'))}`:''}</b>${p.without>0?`<span>${this._pct(saved/p.without)}</span>`:''}</div></div>`;
     };
     return `<div class="seg fn-period">${buttons}</div>${row(periods[period],b[period])}<div class="hint">${ehEsc(this._t('bill_hint', { i: this._eur(this._data.finances.import_price, 4), e: this._eur(this._data.finances.export_price, 4) }))}</div>`;
   }
 
-  _comparator(compact = false) {
+  _comparator() {
     const C = this._data.finances.comparator;
     if (!C) return '';
     if (!C.offers.length) return this._box(this._t('comparator'), '', `<div class="hint">${ehEsc(this._t('comparator_learning', { n: C.needed, d: C.days }))}</div>`);
-    const tag = (r) => `<span class="pill small">${ehEsc(this._t(r.custom ? 'custom_offer' : r.regulated ? 'regulated' : 'market'))}</span>`;
-    const rows = C.offers
-      .map((r) => {
-        const cur = r.key === C.current;
-        const best = r.key === C.best;
-        const delta = r.delta == null || cur ? '' : `<span style="color:${r.delta < 0 ? ehInk(EH_OK) : 'var(--secondary-text-color)'}">${r.delta > 0 ? '+' : ''}${this._eur(r.delta, 0)}</span>`;
-        return `<tr class="${cur ? 'cur' : ''}"><td><div class="a1 oname">${best ? `<span style="color:${EH_OK}">${ehIcon('check', 14)}</span>` : ''}${ehEsc(r.name)}</div><div>${tag(r)}${cur ? ` <span class="pill small cur">${ehEsc(this._t('your_contract'))}</span>` : ''}</div></td><td class="num">${this._eur(r.avg_price, 4)}</td><td class="num">${this._eur(r.subscription, 0)}</td><td class="num"><b>${this._eur(r.total, 0)}</b><div class="t3">${delta}</div></td></tr>`;
-      })
-      .join('');
     const bestOffer = C.offers.find((r) => r.key === C.best);
     const verdict = !C.current ? this._t('no_contract') : C.best === C.current ? this._t('best_is_current') : this._t('best_saving', { name: bestOffer.name, v: this._eur(C.saving, 0) });
     const notes = [this._t('grid_info', { d: new Date(`${C.grid_date}T12:00`).toLocaleDateString(this._locale, { day: 'numeric', month: 'long', year: 'numeric' }) })];
     if (C.scale > 1.05) notes.push(this._t('scaled', { n: C.days }));
     if (C.colors < C.days) notes.push(this._t('colors_estimated', { n: C.days - C.colors }));
     const stale = C.grid_stale ? `<div class="hint" style="color:${EH_AMBER}">${ehIcon('alert-outline', 14)} ${ehEsc(this._t('grid_stale'))}</div>` : '';
-    if (compact) {
-      const ranked = C.offers.slice().sort((a,b)=>a.total-b.total);
-      const offer = (r,full=false) => {
-        const cur = r.key===C.current;
-        const diff = cur || r.delta==null ? '' : `${r.delta>0?'+':''}${this._eur(r.delta,0)}`;
-        const prices = full?`<div class="fn-prices"><span>${ehEsc(this._t('avg_price'))} · ${this._eur(r.avg_price,4)}</span><span>${ehEsc(this._t('subscription'))} · ${this._eur(r.subscription,0)}</span></div>`:'';
-        const kind = cur?'your_contract':r.custom?'custom_offer':r.regulated?'regulated':'market';
-        return `<div class="fn-offer${cur?' current':''}"><div><b>${r.key===C.best?'✓ ':''}${ehEsc(r.name)}</b><div class="hint">${ehEsc(this._t(kind))}</div></div><div><b>${this._eur(r.total,0)}</b><div class="hint">${diff}</div></div>${prices}</div>`;
-      };
-      const summary = ranked.filter((r,i)=>i<3 || r.key===C.current).map(r=>offer(r)).join('');
-      const more = this._lang==='fr'?`Comparer les offres (${ranked.length})`:this._t('comparator');
-      return this._box(this._t('comparator'),this._t('total_year'),`<div class="verdict">${ehEsc(verdict)}</div>
-        <div class="hint">${ehEsc(this._t('comparator_hint',{v:this._kwh(C.kwh)}))}${C.scale>1.05?' · '+ehEsc(this._t('scaled',{n:C.days})):''}</div>${stale}
-        <div class="fn-top">${summary}</div><details class="fn-all" data-ui-open="offers"${this._uiOpen?.has('offers')?' open':''}><summary>${ehEsc(more)}</summary>${ranked.map(r=>offer(r,true)).join('')}<div class="hint">${notes.map(ehEsc).join(' ')}</div></details>`);
-    }
-    return this._box(
-      this._t('comparator'),
-      this._t('comparator_hint', { v: this._kwh(C.kwh) }),
-      `<div class="verdict ${C.current && C.best !== C.current ? 'gain' : ''}">${ehEsc(verdict)}</div><table class="offers"><tr class="th"><td>${ehEsc(this._t('offer'))}</td><td class="num">${ehEsc(this._t('avg_price'))}</td><td class="num">${ehEsc(this._t('subscription'))}</td><td class="num">${ehEsc(this._t('total_year'))}</td></tr>${rows}</table>${stale}<div class="hint">${notes.map(ehEsc).join(' ')}</div>`,
-    );
+    const ranked = C.offers.slice().sort((a,b)=>a.total-b.total);
+    const offer = (r,full=false) => {
+      const cur = r.key===C.current;
+      const diff = cur || r.delta==null ? '' : `${r.delta>0?'+':''}${this._eur(r.delta,0)}`;
+      const prices = full?`<div class="fn-prices"><span>${ehEsc(this._t('avg_price'))} · ${this._eur(r.avg_price,4)}</span><span>${ehEsc(this._t('subscription'))} · ${this._eur(r.subscription,0)}</span></div>`:'';
+      const kind = cur?'your_contract':r.custom?'custom_offer':r.regulated?'regulated':'market';
+      return `<div class="fn-offer${cur?' current':''}"><div><b>${r.key===C.best?'✓ ':''}${ehEsc(r.name)}</b><div class="hint">${ehEsc(this._t(kind))}</div></div><div><b>${this._eur(r.total,0)}</b><div class="hint">${diff}</div></div>${prices}</div>`;
+    };
+    const summary = ranked.filter((r,i)=>i<3 || r.key===C.current).map(r=>offer(r)).join('');
+    const more = `${this._t('comparator')} (${ranked.length})`;
+    return this._box(this._t('comparator'),this._t('total_year'),`<div class="verdict">${ehEsc(verdict)}</div>
+      <div class="hint">${ehEsc(this._t('comparator_hint',{v:this._kwh(C.kwh)}))}${C.scale>1.05?' · '+ehEsc(this._t('scaled',{n:C.days})):''}</div>${stale}
+      <div class="fn-top">${summary}</div><details class="fn-all" data-ui-open="offers"${this._uiOpen?.has('offers')?' open':''}><summary>${ehEsc(more)}</summary>${ranked.map(r=>offer(r,true)).join('')}<div class="hint">${notes.map(ehEsc).join(' ')}</div></details>`);
   }
 
   _finances() {
@@ -1539,12 +1514,12 @@ export class EnergyHubPanel extends HTMLElement {
       ${this._tile('lightbulb-on-outline', EH_OK, this._t('gain_20'), be.gain20 != null ? this._eur(be.gain20, 0) : '–', '', EH_OK)}
     </div></div></section>`;
     const gains = ehStat(ehThisMonth(this),this._eur(F.month)) + ehStat(this._t('periods.today'),this._eur(F.today));
-    const hero = ehFeature(this,'finances',this._lang==='fr'?'Gains cumulés':this._t('gained_since'),this._eur(F.since,0),this._lang==='fr'?'Depuis la mise en service':'');
+    const hero = ehFeature(this,'finances',this._t('gained_since'),this._eur(F.since,0),'');
     const intro = `<section class="box fn-hero"><div class="fn-nav">${nav}</div>${hero}<div class="kpis n2">${gains}</div></section>`;
     let notice = '';
     if (!F.net_cost) {
       o = '';
-      notice = `<details class="fn-note" data-ui-open="fn-cost"${this._uiOpen?.has('fn-cost')?' open':''}><summary>${ehEsc(this._lang==='fr'?'Amortissement · coût d’installation à renseigner':this._t('break_even'))}</summary><div class="hint">${ehEsc(this._t('no_cost'))}</div></details>`;
+      notice = `<details class="fn-note" data-ui-open="fn-cost"${this._uiOpen?.has('fn-cost')?' open':''}><summary>${ehEsc(this._t('break_even'))}</summary><div class="hint">${ehEsc(this._t('no_cost'))}</div></details>`;
     }
     else {
       o += this._box(this._t('projection'), this._t('net_cost', { v: this._eur(F.net_cost, 0) }), `<label class="slider">${ehEsc(this._t('price_rise'))}<input type="range" min="0" max="8" step="0.5" value="${this._rate}" data-rate><b>${ehEsc(this._t('per_year_short', { v: this._num(this._rate, 1) }))}</b></label>${be.svg}`);
@@ -1562,7 +1537,7 @@ export class EnergyHubPanel extends HTMLElement {
     const row = (label, v, col) => `<div class="barrow"><span>${ehEsc(label)}</span><div class="meter"><div style="width:${total ? (v / total) * 100 : 0}%;background:${col}"></div></div><span>${this._eur(v, 0)}</span></div>`;
     const calendar = this._box(this._t('gains_calendar'), this._t('weeks_6'), this._calendar());
     const bill = F.bill ? this._box(this._t('bill_title'), '', this._bill()) : '';
-    o = `<div class="fn-layout"><div class="ui-side">${intro}${calendar}</div><div class="ui-side">${bill}${this._comparator(true)}${notice}</div></div>${o}`;
+    o = `<div class="fn-layout"><div class="ui-side">${intro}${calendar}</div><div class="ui-side">${bill}${this._comparator()}${notice}</div></div>${o}`;
     o += `<div class="grid2">${this._box(this._t('gains_month'), '', bars)}${this._box(this._t('gains_from'), this._eur(total, 0), row(this._t('direct'), bd.direct, '#639922') + row(this._t('battery_restored'), bd.battery, EH_TEAL) + row(this._t('export'), bd.export, EH_BLUE))}</div>`;
     return o + ehInvoices(this);
   }
@@ -1610,7 +1585,7 @@ export class EnergyHubPanel extends HTMLElement {
     const sub = subs.includes(this._sub) ? this._sub : subs[0];
     const links = subs.filter(k => sub !== 'modules' || k !== sub).map(k =>
       `<button class="${sub === k ? 'on' : ''}" data-sub="${k}"${sub === k ? ' aria-current="page"' : ''}>${ehEsc(this._t(k === 'modules' ? k : `subtabs.${k}`))}</button>`).join('');
-    const refresh = `<button class="round refresh-inline" data-action="refresh" aria-label="${this._lang === 'fr' ? 'Actualiser' : 'Refresh'}">${ehIcon('refresh', 16)}</button>`;
+    const refresh = `<button class="round refresh-inline" data-action="refresh" aria-label="${ehEsc(this._t('ui.refresh'))}">${ehIcon('refresh', 16)}</button>`;
     this._snips = [];
     if (sub === 'modules') return this._setModules(links, refresh);
     const body = { sources: this._setSources, installation: this._setInstallation, tariffs: this._setTariffs, alerts: this._setAlerts, yaml: this._setYaml }[sub].call(this);
@@ -1638,14 +1613,13 @@ export class EnergyHubPanel extends HTMLElement {
       const label = ehEsc(this._t(`module.${icon}`, { name: this._t(g.key) }));
       return `<button class="grip" data-group="${g.key}" data-step="${step}" title="${label}" aria-label="${label}"${edge ? ' disabled' : busy}>${ehIcon(`arrow-${icon}`, 20)}</button>`;
     };
-    const fr = this._lang === 'fr';
     const total = layout.reduce((sum, g) => sum + g.modules.length, 0);
     const count = ehModuleChoice(layout).length;
-    const summary = `<section class="box st-summary"><div class="hd"><h3 tabindex="-1">${ehEsc(fr ? 'Modules visibles' : this._t('modules'))}</h3>
-      <span class="st-count" aria-live="polite">${count} ${fr ? 'sur' : '/'} ${total}</span></div><div class="hint">${ehEsc(this._t('modules_hint'))}</div></section>`;
+    const summary = `<section class="box st-summary"><div class="hd"><h3 tabindex="-1">${ehEsc(this._t('modules'))}</h3>
+      <span class="st-count" aria-live="polite">${count} / ${total}</span></div><div class="hint">${ehEsc(this._t('modules_hint'))}</div></section>`;
     const cards = layout.map((g, i) => {
       const active = g.modules.filter(m => m.on).length;
-      const label = fr ? `${active} actif${active === 1 ? '' : 's'}` : `${active} / ${g.modules.length}`;
+      const label = `${active} / ${g.modules.length}`;
       const controls = ordered ? arrow(g, -1, 'up', i === 0) + arrow(g, 1, 'down', i === layout.length - 1) : '';
       return `<section class="box modgroup"><div class="modhead"><i style="${ehTint(g.key === 'solar' ? 'var(--sun)' : 'var(--positive)')}">${ehIcon(g.icon, 20)}</i>
         <h3>${ehEsc(this._t(g.key))}</h3><span class="hint">${label}</span>${controls}</div>${g.modules.map(row).join('')}</section>`;
@@ -1657,7 +1631,7 @@ export class EnergyHubPanel extends HTMLElement {
       : Array.isArray(this._data.panel_modules) ? button('auto', this._t('modules_auto')) : '';
     const status = this._modulesMessage || (dirty ? this._t('module.unsaved') : '');
     const bar = dirty ? `<div class="box modbar"><span role="status">${ehEsc(status)}</span>${actions}</div>` : '';
-    const other = `<section class="box st-more"><div class="hd"><h3>${ehEsc(fr ? 'Autres réglages' : this._t('tabs.settings'))}</h3>${refresh}</div>
+    const other = `<section class="box st-more"><div class="hd"><h3>${ehEsc(this._t('tabs.settings'))}</h3>${refresh}</div>
       <nav class="subtabs">${links}</nav>${dirty ? '' : actions}${!dirty && status ? `<div role="status" class="hint">${ehEsc(status)}</div>` : ''}</section>`;
     return `<div class="modgrid"><div class="st-column">${summary}${cards[0]}</div><div class="st-column">${cards.slice(1).join('')}${other}</div></div>${bar}`;
   }
@@ -1739,7 +1713,6 @@ export class EnergyHubPanel extends HTMLElement {
     }
     // Report the live assignments, never infer availability from an unsaved draft.
     const states = this._hass?.states;
-    const fr = this._lang === 'fr';
     const rows = [...groups].map(([group, list]) => {
       const key = `st-${group}`;
       const assigned = list.filter(role => detected[role]?.length).length;
@@ -1749,11 +1722,11 @@ export class EnergyHubPanel extends HTMLElement {
         const many = (e.multi || []).includes(role);
         const hint = this._unitHint(role);
         const live = auto.filter(id => states?.[id]?.state != null && !['unknown', 'unavailable'].includes(states[id].state)).length;
-        const status = !auto.length || !states || this._data.demo ? '' : `<small class="${live === auto.length ? 'st-ok' : 'st-watch'}">${live}/${auto.length} ${fr ? 'disponible' + (live > 1 ? 's' : '') : 'available'}</small>`;
+        const status = !auto.length || !states || this._data.demo ? '' : `<small class="${live === auto.length ? 'st-ok' : 'st-watch'}">${ehEsc(this._t('ui.available',{a:live,b:auto.length}))}</small>`;
         return `<div class="entrow"><div class="a1">${ehEsc(this._roleLabel(role))}${status}</div><div class="ein"><input class="entin" data-erole="${ehEsc(role)}" aria-label="${ehEsc(this._roleLabel(role))}" value="${ehEsc(cur)}" placeholder="${ehEsc(auto.join(', '))}" spellcheck="false" autocomplete="off">${hint ? `<i class="uhint">${ehEsc(hint)}</i>` : ''}</div><span class="t3">${ehEsc(this._t(many ? 'entities_multi' : 'entities_one'))}</span></div>`;
       }).join('');
       return `<details class="st-roles" data-ui-open="${key}"${this._uiOpen?.has(key) ? ' open' : ''}><summary>${ehEsc(this._t(`source_role.${group}`))}
-        <span class="hint">${assigned} / ${list.length} ${fr ? 'associé' + (assigned > 1 ? 's' : '') : 'assigned'}</span>${ehIcon('chevron-right', 16)}</summary>${fields}</details>`;
+        <span class="hint">${ehEsc(this._t('ui.assigned',{a:assigned,b:list.length}))}</span>${ehIcon('chevron-right', 16)}</summary>${fields}</details>`;
     }).join('');
     const bar = `<div class="entbar"><button class="copy" data-action="save-entities">${ehIcon('check', 14)} ${ehEsc(this._t('entities_save'))}</button><span class="hint">${ehEsc(this._t('entities_format'))}</span></div>`;
     return this._box(this._t('entities'), this._t('entities_hint'), rows + bar);
@@ -2278,14 +2251,8 @@ export class EnergyHubPanel extends HTMLElement {
 
   _bind() {
     const root = this.shadowRoot;
-    rcOn(root.querySelector('.ov-period'), 'change', e => {
-      this._period = e.currentTarget.value;
-      this._chartPin = this._chartHover = null;
-      this._render();
-      root.querySelector('.ov-period')?.focus({preventScroll:true});
-    });
     rcOn(root.querySelector('[data-ui-chart]'), 'click', () => {
-      this._uiChart = !this._uiChart;
+      this._uiHourly = !this._uiHourly;
       this._render();
       this.shadowRoot.querySelector('[data-ui-chart]')?.focus({preventScroll:true});
     });
@@ -2325,7 +2292,7 @@ export class EnergyHubPanel extends HTMLElement {
       });
     }
     rcOn(root.querySelector('[data-ui-mode]'), 'click', () => {
-      this._uiDetailed = !this._uiDetailed;
+      this._uiCompact = !this._uiCompact;
       this._render();
       this.shadowRoot.querySelector('[data-ui-mode]')?.focus({ preventScroll: true });
     });

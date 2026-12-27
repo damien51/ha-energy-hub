@@ -35,7 +35,7 @@ export const ehLookAt = (p, split = false) => {
     const rows = ehMonthRows(p);
     const lines = rows.map((r) => `<div class="mrow3"><span class="sw" style="background:${r.colour}"></span><span>${ehEsc(p._t(`hv.meter.${r.kind}`))}</span><b>${ehEsc(p._eur(r.eur, 0))}</b><span class="hint">${r.year && r.projected_eur != null ? ehEsc(p._t('mt.on_a_year', { v: ehSigned(p, r.projected_eur / r.year - 1) })) : ''}</span></div>`).join('');
     const name = new Date(p._data.generated).toLocaleString(p._locale, { month: 'long', timeZone: p._hass?.config?.time_zone });
-    const title = split && p._lang === 'fr' ? `Budget ${/^[aeiou]/i.test(name) ? 'd’' : 'de '}${name}` : name.charAt(0).toUpperCase() + name.slice(1);
+    const title = name.charAt(0).toUpperCase() + name.slice(1);
     month = p._box(title, '', `<div class="alltop"><b>${ehEsc(p._eur(total.eur, 0))}</b>${total.budget ? `<span class="hint">${ehEsc(p._t('nw.of', { v: p._eur(total.budget, 0) }))}</span>` : ''}${total.projected_eur != null ? `<span class="right"><b${total.over > 0 ? ` style="color:${ehInk(EH_AMBER)}"` : ''}>${ehEsc(p._t('mt.expected_v', { v: p._eur(total.projected_eur, 0) }))}</b></span>` : ''}</div>${ehMonthBar(p, rows)}${lines}`);
   }
   const look = alerts ? p._box(p._t('nw.look'), '', alerts) : '';

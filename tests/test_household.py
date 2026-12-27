@@ -223,6 +223,9 @@ def _veolia(hass: HomeAssistant, portal: str = "") -> Installation:
         ("binary_sensor", "suspected_leak"),
         ("binary_sensor", "high_usage"),
         ("binary_sensor", "away_usage"),
+        ("sensor", "monthly"),
+        ("sensor", "monthly_cost"),
+        ("sensor", "yearly"),
         ("binary_sensor", "reading_overdue"),
         ("sensor", "last_sync"),
         ("sensor", "next_sync"),
@@ -249,6 +252,9 @@ async def test_the_entities_beside_the_statistics_are_found(hass: HomeAssistant)
         "forecast_cost": "sensor.veolia_forecast_month_cost",
         "forecast_year": "sensor.veolia_forecast_year",
         "forecast_year_cost": "sensor.veolia_forecast_year_cost",
+        "month": "sensor.veolia_monthly",
+        "month_cost": "sensor.veolia_monthly_cost",
+        "this_year": "sensor.veolia_yearly",
         "delay": "sensor.veolia_reading_delay",
         "suspected_leak": "binary_sensor.veolia_suspected_leak",
         "high_use": "binary_sensor.veolia_high_usage",
@@ -264,7 +270,7 @@ async def test_the_entities_beside_the_statistics_are_found(hass: HomeAssistant)
     assert meter_days.payload(history, inst, parse({}), None, NOW)["kinds"][0]["sync"] == [{"name": "Water", **sync}]
     assert inst.supplier_ids() <= inst.entity_ids()
     source = next(s for s in inst.sources if s.key == "veolia_compteur")
-    assert (source.role, source.status, len(source.entities)) == ("prefs", "beta", 10)
+    assert (source.role, source.status, len(source.entities)) == ("prefs", "beta", 13)
     # Without its statistics in the Energy dashboard, there is no meter to complete.
     assert not discover(hass, parse({}), None, load_profiles()).suppliers
 
@@ -295,6 +301,22 @@ async def test_what_the_entities_say_is_read(hass: HomeAssistant):
             "high_limit": 0.6,
         }
     }
+
+
+async def test_the_totals_of_the_supplier_are_those_of_this_month(hass: HomeAssistant, freezer):
+    freezer.move_to(NOW)
+    coordinator = EnergyHubCoordinator.__new__(EnergyHubCoordinator)
+    coordinator.hass, coordinator.installation = hass, _veolia(hass)
+    coordinator.cfg, coordinator.config_entry = parse({}), MockConfigEntry(domain="energy_hub")
+    month = {"unit_of_measurement": "m³", "mois_reference": NOW.strftime("%Y-%m")}
+    hass.states.async_set("sensor.veolia_monthly", "4.2", month)
+    hass.states.async_set("sensor.veolia_yearly", "98.4", {**month, "mois_reference": "2001-01"})
+    hass.states.async_set("sensor.veolia_monthly_cost", "18.5", {"unit_of_measurement": "EUR"})
+    said = coordinator._suppliers()[VEOLIA]
+    assert said == {"month": 4.2, "month_cost": 18.5}
+    meter = next(m for m in _supplied(**said)["home"]["meters"] if m["kind"] == "water")
+    assert meter["supplier"] == {"name": "", "month": 4.2, "year": None, "cost": 18.5}
+    assert "supplier" not in next(m for m in _supplied(month_cost=1)["home"]["meters"] if m["kind"] == "water")
 
 
 async def test_an_alert_turned_off_hides_no_other_and_odd_values_are_left_out(hass: HomeAssistant):

@@ -887,3 +887,28 @@ test('the statistics and the bills refused while Energy Hub starts are asked aga
     assert.equal(p[state].error, null);
   }
 });
+
+test('the electric history says nothing of the days before the ones kept', () => {
+  const p = panel('home');
+  Object.assign(p, { _mcSpan: 'month', _mcBack: 1 });
+  const html = render(p, 'meters').split('mc-electricity">')[1].split('</section>')[0];
+  assert.doesNotMatch(html, /No reading/);
+  assert.match(html, /mc-change">Incomplete/);
+  // A day missing among the ones kept still shows.
+  const holed = panel('home', (d) => { d.home.periods['30d'].splice(20, 1); });
+  holed._mcSpan = 'month';
+  assert.match(render(holed, 'meters').split('mc-electricity">')[1].split('</section>')[0], /No reading/);
+});
+
+test('the totals of the supplier come from the snapshot, beside the sum of its days', () => {
+  const p = panel('home', (d) => { d.home.meters.find((m) => m.kind === 'water').supplier = { name: '<b>Water Co', month: 4.2, year: 98.4, cost: 18.5 }; });
+  // Before the days are answered, there is nothing to compare.
+  assert.doesNotMatch(render(p, 'meters'), /class="mc-audit"/);
+  p._stats = { span: 'week', back: { week: 0, month: 0, year: 0 }, answer: structuredClone(meterDays) };
+  const html = render(p, 'meters');
+  clean(html, 'meters');
+  assert.match(html, /class="mc-audit"/);
+  assert.ok(html.includes('&lt;b&gt;Water Co') && !html.includes('<b>Water Co'));
+  assert.match(html, /Sum of the readings/);
+  assert.match(html, /Estimated cost<\/div><b>€18\.50/);
+});

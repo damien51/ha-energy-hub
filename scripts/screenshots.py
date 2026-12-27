@@ -308,7 +308,7 @@ def main() -> None:
                 extra = {
                     "overview": [
                         ("overview-mobile", [], MOBILE_WIDTH),
-                        ("overview-30d", [], WIDTH),
+                        ("overview-30d", ["[data-period='30d']"], WIDTH),
                     ],
                     "settings": [
                         ("settings-installation", ["[data-sub=installation]", "[data-node='battery:maison']"], WIDTH),
@@ -321,9 +321,6 @@ def main() -> None:
                         # A new width first, so the panel redraws for it before its height is measured.
                         page.set_viewport_size({"width": width, "height": 900})
                         page.wait_for_timeout(250)
-                    if name == "overview-30d":
-                        page.locator("energy-hub-panel select.ov-period").select_option("30d")
-                        page.wait_for_timeout(120)
                     for selector in clicks:
                         page.evaluate(
                             "(s) => document.querySelector('energy-hub-panel').shadowRoot.querySelector(s).dispatchEvent("

@@ -2,7 +2,7 @@
 import { energyHubPanelPhoneWatch } from "./phone.js";
 import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_TEAL, EH_VIOLET, ehPill } from "./colours-helpers.js";
 import { EnergyHubPanel } from "./panel.js";
-import { EH_UI_REVISION } from "./core.js";
+import { ENERGY_HUB_PANEL_VERSION } from "./core.js";
 
 export const EH_CSS = `
 :host{display:block;height:100%;background:transparent;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
@@ -448,17 +448,13 @@ a.copy{text-decoration:none}
 
 export const EH_UI_CSS = `
 .scroll{
-  --page:#eff4fa;--surface:#fff;--soft:#f3f7fc;--ink:#172d49;--muted:#526a86;
-  --edge:#dce7f3;--action:#1267c9;--positive:#008164;--sun:#ed951c;
-  --lift:0 2px 3px #1836550a,0 5px 16px #1836550a;
-  --card-background-color:var(--surface);--secondary-background-color:var(--soft);
-  --primary-text-color:var(--ink);--secondary-text-color:var(--muted);--divider-color:var(--edge);
-  background:var(--page);color:var(--ink);font-variant-numeric:tabular-nums;container:hub / inline-size;
+  --surface:var(--card-background-color,#fff);--soft:var(--secondary-background-color);--ink:var(--primary-text-color);
+  --muted:var(--secondary-text-color);--edge:var(--divider-color);--lift:var(--ha-card-box-shadow,none);
+  --action:color-mix(in srgb,var(--primary-color,#1267c9) 70%,var(--ink));--positive:#008164;--sun:#ed951c;
+  color:var(--ink);font-variant-numeric:tabular-nums;container:hub / inline-size;
 }
 :host(.contrast-dark) .scroll,.scroll:has(.banner.dark){
-  --page:#0c1626;--surface:#15243a;--soft:#1d304a;--ink:#f2f7ff;--muted:#b3c6df;
-  --edge:#304560;--action:#81baff;--positive:#5ce0bd;--sun:#ffb443;
-  --lift:0 3px 14px #020a172b;
+  --positive:#5ce0bd;--sun:#ffb443;
 }
 .banner .title,.tab.on,.box h3,.k2,.t2,.mod .a1,.a1,.best b,.mvals b,.alltop>b,.moment .num b{font-weight:650}
 .banner:not(.collapsed) .title{font-size:23px;letter-spacing:-.55px}
@@ -923,7 +919,7 @@ details[data-ui-open] summary{font-size:13px;color:var(--action);cursor:pointer;
   .ringrow .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
   .seg button,.subtabs button:not(.round){padding:6px 8px;font-size:12px}
   .instrument .mvals b{font-size:16px}.instrument .hd>.hint{margin-left:auto}
-  .banner:not(.collapsed) .badge{display:none}.banner:not(.collapsed) .title{font-size:20px}
+  .banner:not(.collapsed) .title{font-size:20px}
   .banner .titles{max-width:49%}.banner:not(.collapsed) .fade{width:56%;display:block}
 }
 @container hub (width < 390px){
@@ -955,11 +951,6 @@ button.ov-active{cursor:pointer}
 .ov-stats .k2{font-size:clamp(23px,2.4cqw,28px);line-height:1.2;margin:5px 0 3px}
 .ov-stats .k1{display:flex;align-items:center;gap:6px;color:var(--ink);font-weight:550;font-size:12px;line-height:1.3}
 .ov-stats .k1 .pa{width:24px;height:24px;border-radius:8px}
-.ov-stats details{border-top:1px solid var(--edge)}
-.ov-stats details[data-ui-open] summary{list-style:none;padding:9px 14px;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:550}
-.ov-stats summary::-webkit-details-marker{display:none}
-.ov-stats details[open] summary .ic{transform:rotate(90deg)}
-.ov-stats details .kpis{border-top:1px solid var(--edge)}
 .ov-card{position:relative;min-width:0}
 .ov-card:has(.ov-go) .hd{padding-inline-end:26px}
 .ov-go{position:absolute;inset:0;display:flex;align-items:start;justify-content:flex-end;color:var(--muted);background:none;border:0;border-radius:17px;padding:18px 14px;cursor:pointer;width:100%;height:100%}
@@ -980,8 +971,6 @@ button.ov-active{cursor:pointer}
 .ov-budget .allbar .ahead{background:repeating-linear-gradient(130deg,var(--soft) 0 5px,var(--edge) 5px 8px)}
 .ov-layout .ui-chart{min-width:0;container:ov-chart / inline-size}
 .ov-layout .ui-chart:not(:has(.ui-chart-mode))>.box{padding-bottom:14px}
-.ov-period{font:inherit;font-weight:550;font-size:13px;border:0;border-radius:9px;padding:7px 8px;min-height:34px;max-width:100%;color:var(--action);background:var(--soft);cursor:pointer}
-.ov-period:focus-visible{outline:2px solid var(--action)}
 .ov-hours .hd{margin-bottom:6px}
 .ov-hours .legend{margin:0 0 4px}
 .ov-hours .legend .hint{margin-inline-start:auto}
@@ -994,11 +983,11 @@ button.ov-active{cursor:pointer}
   .ov-hours .svgt{font-size:8px}
 }
 @container hub (width >= 900px){
-  .ov-layout:not(.ov-detailed) .ov-top,.ov-bottom:has(>:nth-child(2)){grid-template-columns:var(--ov-columns)}
+  .ov-layout:not(.ov-detailed) :is(.ov-top,.ov-bottom:has(>:nth-child(2))){grid-template-columns:var(--ov-columns)}
   .ov-layout:not(.ov-detailed) .ov-top .ui-diagram{display:flex;flex-direction:column;align-self:stretch}
   .ov-layout .ui-flow{margin-block:auto;flex:1 0 auto;max-height:335px}
   .ov-layout .ov-active{margin-top:6px}
-  .ov-detailed .ov-side:has(.ov-budget){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ov-detailed .ov-stats .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @container hub (width < 900px){
   .ov-top,.ov-side,.ov-bottom{display:contents}
@@ -1020,7 +1009,6 @@ button.ov-active{cursor:pointer}
   .ov-active strong{font-size:18px}
   .ov-go{padding:15px 11px}
   .ov-layout .ui-chart .hd{gap:6px}
-  .ov-period{font-size:12px;padding:6px}
   .ov-layout .ui-chart-mode{font-size:11.5px}
   .ov-hours .svgt{font-size:11px}
 }
@@ -1337,5 +1325,5 @@ if (!customElements.get('energy-hub-panel')) {
     };
   }
   customElements.define('energy-hub-panel', EnergyHubPanel);
-  console.info(`%c ENERGY-HUB %c v${EH_UI_REVISION} `, 'color:#fff;background:#BA7517;font-weight:700', 'color:#BA7517;background:#fff');
+  console.info(`%c ENERGY-HUB %c v${ENERGY_HUB_PANEL_VERSION} `, 'color:#fff;background:#BA7517;font-weight:700', 'color:#BA7517;background:#fff');
 }

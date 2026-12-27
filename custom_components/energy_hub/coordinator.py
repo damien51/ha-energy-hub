@@ -72,6 +72,8 @@ TRANSLATED = frozenset(p.stem for p in (Path(__file__).parent / "translations").
 type EnergyHubConfigEntry = ConfigEntry[EnergyHubCoordinator]
 
 POWER_FACTORS = {"W": 0.001, "VA": 0.001, "kW": 1.0, "kVA": 1.0, "MW": 1000.0, "mW": 1e-6}
+# What a supplier counted itself since the first of the month and of the year.
+SUPPLIER_TOTALS = ("month", "month_cost", "this_year")
 ENERGY_FACTORS = {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0}
 # Litres and cubic metres are shown in m³; another unit (gallons, cubic feet) is kept as the meter gives it.
 VOLUME_FACTORS = recorder_history.VOLUME_FACTORS
@@ -833,9 +835,17 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if what == "high_use" and limit is not None:
                             values["high_limit"] = limit / 1000
                 elif (value := _finite(_number(state))) is not None:
+                    # The totals of a month still shown once the next one began, until its first day is published.
+                    if what in SUPPLIER_TOTALS and self._past_month(state, source.period):
+                        continue
                     unit = state.attributes.get("unit_of_measurement")
                     values[what] = value * VOLUME_FACTORS.get(unit, 1.0)
         return out
+
+    @staticmethod
+    def _past_month(state: State, names: list[str]) -> bool:
+        month = next((v for k in names if isinstance(v := state.attributes.get(k), str)), None)
+        return month is not None and month[:7] != dt_util.now().strftime("%Y-%m")
 
     def _meters(self) -> dict[str, tuple[float, str]]:
         """The index of the electricity, water and gas meters: kWh, m³ (litres converted), else the meter's unit."""

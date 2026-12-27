@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Kompakt vy",
+    "detailed": "Detaljerat flöde",
+    "refresh": "Uppdatera",
+    "panel": "panel",
+    "best_panel": "Bästa panelen i dag",
+    "waiting_sun": "Väntar på solproduktion",
+    "stored": "Lagrad energi",
+    "above_reserve": "Tillgängligt över reserven",
+    "at_reserve": "Vid reserven",
+    "available": "{a}/{b} tillgängliga",
+    "assigned": "{a}/{b} tilldelade",
+    "duration": "Varaktighet",
+    "same_days": "samma dagar",
+    "readings": "Summa av avläsningarna",
+    "gap": "Skillnad",
+    "estimated_cost": "Uppskattad kostnad",
+    "rolling": "Rullande perioder",
+    "days": "{n} d"
+  },
   "title": "Energi",
   "tabs": {
     "overview": "Översikt",

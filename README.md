@@ -34,7 +34,7 @@ A ready-made sidebar panel (no dashboard to build), with these tabs in a home wi
 
 | Tab | What you see |
 |---|---|
-| **Overview** | Live energy flow (solar, home, batteries, grid, large consumers), today's self-consumption, savings and losses, production chart over a day, 7 days, 30 days or 12 months, current alerts |
+| **Overview** | Live energy flow (solar, home, batteries, grid, large consumers), today's self-consumption, savings and losses, production chart over a day (power, or kWh hour by hour), 7 days, 30 days or 12 months, current alerts |
 | **Production** | Panel performance, yield of each panel on a roof drawing, string comparison, 12 months against expected |
 | **Batteries** | All your batteries, any brand: charge, autonomy, health over time, and the cells as a heat map |
 | **Losses** | Where the production goes: clipping, shading, soiling, export limitation, with their causes and events |
@@ -529,6 +529,8 @@ Every 30 seconds, Energy Hub reads your sensors, stores the readings locally (mo
 | **Month forecast** | Spent so far, plus the average of the last 14 days for the days left and those without readings. |
 | **Water and gas read once a day** | Meters known by the statistics of a supplier's integration, often days late. The comparisons keep the days published. Their cost is the **total costs** statistic chosen in the Energy dashboard, as the supplier counts it, unless a price is given here. The forecasts of Veolia Compteur replace the computed ones; its alerts keep the thresholds set in that integration. |
 | **Statistics of the water and the gas** | The sums of the days known, back to the first statistic of the meter in Home Assistant, so they may differ from the official totals of the supplier. A period is compared when about 9 of its days out of 10 are known on both sides; the averages and records are those of the year. A subscription given here is spread over the days of the month, and a price given here counts for every past day. |
+| **Cycles across a restart** | With the journal of uses on, the cycles going on are saved every minute in a file of their own, and go on after a restart of 15 minutes at most. When the plug has an energy sensor, its counter replaces the estimate made from the power, from its first step on; without one, nothing is added for the time Home Assistant was off. |
+| **Totals of the supplier** | Veolia Compteur counts the month and the year itself; they are shown beside the sum of the days published, only while they are those of the current month. |
 | **Water bills** | Read from Veolia Compteur when its option "Factures et mensualisation" is on, for administrators only: they are in no snapshot, sensor or history of Energy Hub. The entities of Veolia Compteur themselves stay visible to whoever can open them in Home Assistant. |
 | **Past days** | Rebuilt once from the recorder's hourly statistics (solar, grid, batteries, water, gas) back to `commissioned`: daily totals for the Finances and Production tabs; a day Energy Hub recorded is never replaced. **Settings → Tariffs → History** runs it again. |
 | **Large consumers** | They get their share of solar at each moment; on a separate meter, none, and their energy is priced at their own tariff. |

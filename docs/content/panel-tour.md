@@ -18,8 +18,8 @@ The tab to open every day.
 
 ![Overview tab](shot:overview|760)
 
-- **Energy flow**: where the power goes right now between **Solar**, **Home**, **Battery** and **Grid**, with the energy of the day under each one. Large consumers (EV charger, heat pump…) hang under the home. The solar, the battery and the grid each have their own link to the home; the moving dots show the direction: from the grid to the home when you buy, from the home to the grid when you sell, and the link stays still when nothing is exchanged. When the battery charges from your solar surplus (what the panels make beyond what the home uses), the dots go straight from **Solar** to **Battery**; any extra charge comes from the home. This split is an estimate for the drawing: it does not change any figure. On a phone (a screen 600 px wide or less), the flow is drawn top to bottom: **Solar** above **Home**, **Battery** and **Grid** below it, then the large consumers two per row; a badge on each busy link gives its power, its arrow pointing the way the power goes.
-- **The day's results**, compared with yesterday:
+- **Energy flow**: where the power goes right now between **Solar**, **Home**, **Battery** and **Grid**, with the energy of the day under each one. Large consumers (EV charger, heat pump…) hang under the home. The solar, the battery and the grid each have their own link to the home; the moving dots show the direction: from the grid to the home when you buy, from the home to the grid when you sell, and the link stays still when nothing is exchanged. When the battery charges from your solar surplus (what the panels make beyond what the home uses), the dots go straight from **Solar** to **Battery**; any extra charge comes from the home. This split is an estimate for the drawing: it does not change any figure. On a phone (a screen 600 px wide or less), the flow is drawn top to bottom: **Solar** above **Home**, **Battery** and **Grid** below it, then the large consumers two per row; a badge on each busy link gives its power, its arrow pointing the way the power goes. The **−** button switches to a compact flow around the house, with the appliance drawing the most; **+** comes back.
+- **The day's results**: what the panels produced beside the forecast, what the home used beside what came from the grid, then, compared with yesterday:
   - **Self-consumption**: the share of your production you used yourself;
   - **Self-sufficiency**: the share of your consumption covered by solar;
   - **Saved**: what solar saved you today;
@@ -27,7 +27,8 @@ The tab to open every day.
 > [!EXAMPLE]
 > Today your panels produced **20 kWh** and your home used **15 kWh**. You used **12 kWh** of your solar directly or through the battery, and sold the other 8. Your **self-consumption** is 12 ÷ 20 = **60 %** (the share of your production you used). Your **self-sufficiency** is 12 ÷ 15 = **80 %** (the share of your needs covered by the sun); the last 3 kWh came from the grid.
 
-- **Production chart**: switch between **Today**, **7 d**, **30 d** and **12 mo**. You see the production, the forecast (dashed), the consumption (large consumers stacked under it), the battery %, power bought and sold, and the clipping (hatched) above the inverter maximum line. On **Today**, what leaves the home is drawn below zero: power sold to the grid (blue) and battery charging (teal, the battery discharging is above zero). The box under the chart gives the values of one five-minute moment, the latest by default: hover the chart with the mouse, or tap and drag along it with a finger, to read another moment (tap that moment again to go back to the latest); with the keyboard, select the chart and use ← →, Escape goes back to the latest. Where no reading was recorded, the curve leaves a gap and the box says **No data**; a single missing five-minute reading is bridged with a dotted line. On **7 d**, **30 d** and **12 mo**, hover a bar for its details.
+- **Production chart**: switch between **Today**, **7 d**, **30 d** and **12 mo**. You see the production, the forecast (dashed), the consumption (large consumers stacked under it), the battery %, power bought and sold, and the clipping (hatched) above the inverter maximum line. On **Today**, what leaves the home is drawn below zero: power sold to the grid (blue) and battery charging (teal, the battery discharging is above zero). The box under the chart gives the values of one five-minute moment, the latest by default: hover the chart with the mouse, or tap and drag along it with a finger, to read another moment (tap that moment again to go back to the latest); with the keyboard, select the chart and use ← →, Escape goes back to the latest. Where no reading was recorded, the curve leaves a gap and the box says **No data**; a single missing five-minute reading is bridged with a dotted line. On **7 d**, **30 d** and **12 mo**, hover a bar for its details. On **Today**, the **Hour by hour** button shows instead the kWh bought from the grid and produced in each hour; the hour going on is marked **Incomplete**, and the solar line stops at the last full hour.
+- **Machines**: each large consumer, with its kWh of the day and its power now. With a budget, the month's spending shows too.
 - **Alerts**: what needs your attention, if anything.
 
 ![Overview tab, 30 days](shot:overview-30d|760)
@@ -40,9 +41,10 @@ Are your panels doing their job?
 
 ![Production tab](shot:production|760)
 
+- **Solar · kW**: today's production and its forecast (dashed). Tap or drag along the curve, or use ← →, to read a moment.
 - **Specific yield**: the kWh produced per kWp installed. It lets you compare days, months and installations of different sizes.
 - **Performance index**: what you produced against what the weather allowed. Around 100 % is normal; a lasting drop deserves a look.
-- **Roof · yield per panel** (micro-inverters and optimizers): each panel as a percentage of the best one today. A panel always paler than its neighbours is probably shaded, dirty or faulty.
+- **Roof · yield per panel** (micro-inverters and optimizers): each panel as a percentage of the best one today, named below. Press a panel for its energy; the roof drawing opens under them. A panel always paler than its neighbours is probably shaded, dirty or faulty.
 - **Strings**: the inputs of your inverter compared with each other.
 - **12 months**: each month against the expected production (line).
 
@@ -53,6 +55,7 @@ Are your panels doing their job?
 
 ![Batteries tab](shot:batteries|760)
 
+- **Only one battery**: the energy stored, what is available above the reserve, and the day as a **level** or a **power** curve to drag along.
 - **Fleet**: all your batteries together, whatever the brand: charge, net power, **autonomy** (how long they last at the current consumption, reserves kept) and the **internal exchange** (one battery charging another: energy lost for nothing, to avoid).
 - **Each battery**: level, **state of health** over 3 years, charge of the day, cycles, round-trip efficiency, temperature. A value marked **estimated** is computed by Energy Hub because the battery does not report it.
 - **Modules**: select a Zendure battery to compare the packs linked to its controller. Each card shows the readings available for that pack: charge, power, voltage, maximum temperature and the lowest and highest cell voltages. The packs are already part of the battery, so their power is not added again.
@@ -85,9 +88,9 @@ Where the production you didn't get went.
 ![Finances tab](shot:finances|760)
 
 - **Paid back**: the share of the net cost (cost minus subsidy) already earned back, and the **break-even** date. Move the **price rise** slider to see how it changes.
-- **Gains calendar** and **gains per month**, and **where the gains come from**: direct self-consumption, energy restored by the battery, feed-in.
-- **Bill with and without solar**: what you pay against what you would pay.
-- **Offer comparator** (France, EDF): replays your real grid usage under each offer and tells you whether another one would cost less. It needs 14 days of grid readings.
+- **Gains calendar** (press a day for its amount) and **gains per month**, and **where the gains come from**: direct self-consumption, energy restored by the battery, feed-in.
+- **Bill with and without solar**: what you pay against what you would pay, this month or over 12 months.
+- **Offer comparator** (France, EDF): replays your real grid usage under each offer and tells you whether another one would cost less. The three cheapest and yours show first; open the list for the others. It needs 14 days of grid readings.
 - The days before Energy Hub was added count too: they are [rebuilt from the recorder](complete-setup.md#the-days-before-energy-hub-was-added).
 
 > [!NOTE]
@@ -115,8 +118,9 @@ When to run what. The tab shows once a price is known for the hours ahead.
 
 ![Planner tab](shot:home-planner|760)
 
-- **The 24 hours ahead**: each half hour is **cheap**, **normal** or **expensive**; the solar surplus expected is drawn with it, and the strip below turns red when the grid is tense.
-- **The best moment**: for each machine, when to start it, what it costs then, and what you save compared with starting now. A machine on a metering plug uses its own duration and energy, the others the usual ones.
+- **Off-peak hours**, or the cheapest hours when the price changes through the day: when they start, how long is left, and the price.
+- **The 24 hours ahead**: drag along the bars to read a half hour; each half hour is **cheap**, **normal** or **expensive**; the solar surplus expected is drawn with it, and the strip below turns red when the grid is tense.
+- **The best moment**: for each machine, when to start it, what it costs then, and what you save compared with starting now. Press a machine for the details. A machine on a metering plug uses its own duration and energy, the others the usual ones.
 - **Surplus shared**: the appliances you listed under [`surplus:`](complete-setup.md#use-your-solar-surplus), and what each one is waiting for.
 
 > [!EXAMPLE]
@@ -131,9 +135,11 @@ What happens in the home, recognised from the meters. **Administrators only.**
 
 ![Uses tab, journal](shot:home-usages|760)
 
-- **Today** and **Journal**: showers, baths, meals, laundry, with their duration, litres, kWh and cost. Hot water from gas is counted with the shower it heated.
+- **Today**: a line per use; press a bar to go to its entry in the journal.
+- **Journal**: showers, baths, meals, laundry, with their duration, litres, kWh and cost. Hot water from gas is counted with the shower it heated.
 - **To confirm**: when a use could be two things, choose; Energy Hub learns from the answer. A humidity sensor in the bathroom tells showers from the rest.
 - **Cost of a use**: this month, on average.
+- **A restart of Home Assistant** during a wash does not cut it in two: a cycle interrupted for 15 minutes at most goes on. When the plug also counts its energy, what it used meanwhile is added.
 - **Appliances without a plug**: recognised on the main meter when it reports at least every 45 seconds. An oven or a hob that goes on and off with its thermostat is one use, shown a few minutes after it ends. One seen 5 times on 3 days is proposed: give it a name, or accept the light or switch that goes with it.
 - **… of today's electricity explained**: what your plugs measured, what was recognised without one, the standby, and what stays unexplained.
 
@@ -191,7 +197,8 @@ When no solar source is found, the panel keeps **Settings** and replaces the sol
 
 ![Consumption tab](shot:home-consumption|760)
 
-- **Hour by hour**: the last 7 days, darker when you use more. A dark column at the same hour every day is a habit, or a timer.
+- **Hour by hour**: the last 7 days, darker when you use more. Press an hour for its kWh. A dark column at the same hour every day is a habit, or a timer.
+- **What uses electricity**: each appliance, over today, 7 days, 30 days or 12 months.
 - **Standby**: the lowest power between 1:00 and 5:00, and what each measured appliance drew at that moment.
 - **Standby over 30 nights**: when it goes up and stays up for three nights, the box says since when, and which appliance to check if one explains it.
 
@@ -216,16 +223,18 @@ Without a known price, this tab gives the YAML to add.
 
 ![Meters tab](shot:home-meters|760)
 
-The power drawn now against your subscription, the day's highest power, the tariff period and the contract; then each meter with its index, the day, the month, its cost, last month and a year ago.
+The power drawn now against your subscription, the day's highest power, the tariff period and the contract; then each meter with its index, the day, the month and its cost. **Statistics**, under each meter, opens the comparisons.
 
+- **Electricity**: by **week, month or year**, or over the last 7, 14, 30 days or 12 months with the calendar button. The days are kept for 30 days: a month that began before is marked **Incomplete**.
 - **Subscribed power**: the highest power of the year, and whether a smaller subscription would do (after 60 days).
 - **Water**: the last 24 hours, and the litres per person and per day.
 - **A meter your supplier reads once a day**: the last reading and its date, often a few days old, instead of the index and today. The comparisons with last month and a year ago count the same days only. With [Veolia Compteur](https://github.com/damien51/ha-veolia-compteur), the index and that integration's own forecasts of the month show too.
-- **Statistics**: the water and the gas by **week, month or year**, in volume or in money, with ‹ and › to go back to the first statistic of the meter in Home Assistant.
+- **Water and gas**: each by **week, month or year**, in volume or in money, with ‹ and › to go back to the first statistic of the meter in Home Assistant.
   - The dashed line is the week before, or the same days a year ago (the month before when last year is unknown).
   - Press a bar for its figures; in the year, it opens the month. A dashed frame is a day without a reading, a pale bar a month that is not complete.
   - With [Veolia Compteur](https://github.com/damien51/ha-veolia-compteur), the days above its high use threshold are red, and its forecast of the year shows. So do its last and next synchronisations, with a button to ask for the readings now: it does not make the supplier publish them sooner.
-  - Below: the averages (7, 30 and 90 days, weekdays, weekend), the records of the year, and the changes.
+  - [Veolia Compteur](https://github.com/damien51/ha-veolia-compteur) also counts the month and the year itself: they show beside the **sum of the readings**, with the **difference**. A day not published yet explains most of them.
+  - Under **Statistics**: the averages (7, 30 and 90 days, weekdays, weekend), the records of the year, and the changes.
 - **Gas**: how much goes to the heating and how much to the hot water and the cooking, and the kWh per day by outdoor temperature.
 
  Water and gas show only when their meters were found. With solar panels, the first figure becomes the power you feed into the grid while you sell.

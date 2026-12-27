@@ -92,6 +92,21 @@ def supplier_index(inst: Installation, reading: Reading | None, kind: str) -> fl
     return said[0].get("index") if len(said) == 1 else None
 
 
+def supplier_totals(inst: Installation, reading: Reading | None, kind: str) -> dict[str, Any] | None:
+    """What the supplier of the only meter counted itself since the first of the month and of the year, beside the sum
+    of the days it published; None without its month."""
+    said = _said(inst, reading, kind)
+    if len(said) != 1 or (month := said[0].get("month")) is None:
+        return None
+    source = inst.suppliers.get(inst.meter_statistics[kind][0])
+    return {
+        "name": source.name if source else "",
+        "month": _r(month, 3),
+        "year": _r(said[0].get("this_year"), 3),
+        "cost": _r(said[0].get("month_cost")),
+    }
+
+
 def supplier_year(inst: Installation, reading: Reading | None, kind: str) -> dict[str, Any]:
     """The volume over which a day of the only meter counts as a high use, and the year foreseen: [used, cost]."""
     said = _said(inst, reading, kind)

@@ -72,6 +72,7 @@ def _supplier_spec(raw: dict[str, Any] | None) -> dict[str, Any]:
         "invoices": dict(raw.get("invoices") or {}),
         "sync": dict(raw.get("sync") or {}),
         "attributes": {k: list(v) for k, v in (raw.get("attributes") or {}).items()},
+        "period": list(raw.get("period") or []),
     }
 
 
@@ -156,6 +157,9 @@ class SupplierSource:
     invoices: dict[str, str] = field(default_factory=dict)
     # Its last and next synchronisations and the button that starts one: the panel reads them itself.
     sync: dict[str, str] = field(default_factory=dict)
+    # The attributes that may say which month (YYYY-MM) its totals are of.
+    period: list[str] = field(default_factory=list)
+    name: str = ""
 
 
 @dataclass(slots=True)
@@ -571,7 +575,9 @@ def _suppliers(inst: Installation, profiles: list[Profile], by_platform: dict[st
             )
             if not found and not invoices and not sync:
                 continue
-            inst.suppliers[statistic_id] = SupplierSource(found, spec["attributes"], invoices, sync)
+            inst.suppliers[statistic_id] = SupplierSource(
+                found, spec["attributes"], invoices, sync, spec["period"], profile.name
+            )
             if all(s.key != profile.key for s in inst.sources):
                 inst.sources.append(
                     SourceInfo(profile.key, profile.name, profile.platform, profile.status, profile.url, "prefs", {})

@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Kompaktní zobrazení",
+    "detailed": "Podrobný tok",
+    "refresh": "Obnovit",
+    "panel": "panel",
+    "best_panel": "Nejlepší panel dnes",
+    "waiting_sun": "Čeká se na solární výrobu",
+    "stored": "Uložená energie",
+    "above_reserve": "Dostupné nad rezervou",
+    "at_reserve": "Na úrovni rezervy",
+    "available": "Dostupné: {a}/{b}",
+    "assigned": "Přiřazené: {a}/{b}",
+    "duration": "Doba trvání",
+    "same_days": "stejné dny",
+    "readings": "Součet odečtů",
+    "gap": "Rozdíl",
+    "estimated_cost": "Odhadované náklady",
+    "rolling": "Klouzavá období",
+    "days": "{n} d"
+  },
   "title": "Energie",
   "tabs": {
     "overview": "Přehled",

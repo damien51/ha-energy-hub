@@ -5,7 +5,7 @@ import { EH_AMBER, EH_BLUE, EH_OK, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehPill, eh
 import { ehStrip } from "./energies-view.js";
 import { ehSurplusTiles } from "./now-view.js";
 import { ehBindMachines, ehMachines, ehSpan, ehUsesNav } from "./machines-view.js";
-import { EH_ICONS } from "./core.js";
+import { EH_ICONS, ehChartPointer } from "./core.js";
 import { EH_OTHER_SHADES, ehHour } from "./home-view.js";
 import { ehSceneModel, ehHeaderState } from "./header.js";
 import { ehAt, EH_TREE, ehBush, ehHouse, ehTabElement, EH_SCENE_DEFS } from "./scene-parts.js";
@@ -59,7 +59,7 @@ const ehToday = (p, u, nav) => {
   const end = p._dayAt(24);
   const events = u.events.filter(e=>e.end>start && e.start<end);
   const count = events.filter(e=>e.start>=start).length;
-  const found = count === 1 && p._lang === 'fr' ? '1 usage reconnu' : p._t('us.found', { n: count });
+  const found = p._t('us.found', { n: count });
   const date = new Date(p._data.generated).toLocaleDateString(p._locale,{weekday:'long',day:'numeric',month:'long', timeZone:p._hass?.config?.time_zone});
   // Keep simultaneous appliances distinct. Clip overnight events to the local day.
   const lanes = new Map();
@@ -86,9 +86,8 @@ const ehUseName = (p, e) => (e.name && e.kind !== 'meal' ? e.name : p._t(`us.kin
 
 const ehJournalRow = (p, e) => {
   const [colour, icon] = ehUse(e.kind);
-  const fr = p._lang==='fr';
   const metric = (label,value)=>`<div><span class="hint">${ehEsc(label)}</span><b>${ehEsc(value)}</b></div>`;
-  const used = [metric(fr?'Durée':'Duration',ehSpan(p,(e.end-e.start)/60))];
+  const used = [metric(p._t('ui.duration'),ehSpan(p,(e.end-e.start)/60))];
   if (e.kwh!=null) used.push(metric(p._t('hv.meter.electricity'),`${p._num(e.kwh,2)} kWh`));
   if (e.litres!=null) used.push(metric(p._t('hv.meter.water'),`${p._num(e.litres,0)} L`));
   if (e.gas_kwh!=null) used.push(metric(p._t('hv.meter.gas'),`${p._num(e.gas_kwh,2)} kWh`));
@@ -126,7 +125,7 @@ const ehPending = (p, e) => {
 const ehMonthUses = (p, u) => {
   if (!u.month.length) return '';
   const rows = u.month.map((m) => `<div class="event use"><span class="pa sm" style="${ehTint(ehUse(m.kind)[0])}">${ehIcon(ehUse(m.kind)[1], 15)}</span><div class="tt"><div class="a1">${ehEsc(p._t(`us.kind.${m.kind}`))}</div><div class="t3">${ehEsc(p._t('us.times', { n: m.times }))}</div></div><b>${ehEsc(p._eur(m.eur))}</b></div>`);
-  return p._box(p._lang==='fr'?'Coût moyen par usage':p._t('us.cost'), p._t('us.on_average'), rows.join(''));
+  return p._box(p._t('us.cost'), p._t('us.on_average'), rows.join(''));
 };
 
 // ---------- appliances recognised on the main meter
@@ -153,10 +152,10 @@ const ehLoads = (p, u) => {
   const named = u.loads.filter((x) => x.name).map((x) => `<div class="load">${ehLane(x.name, EH_AMBER, x.week, start)}<span class="hint">${ehEsc(p._kw(x.kw))}</span><b>${ehEsc(p._kwh(x.kwh_today))}</b></div>`);
   const quality = u.quality ? `<span class="status" style="${ehPill(u.quality === 'good' ? EH_OK : EH_AMBER)}">${ehEsc(p._t(`us.pace.${u.quality}`))}</span>` : '';
   const c = u.check;
-  const checkText = c && c.gap==null && p._lang==='fr' ? `${c.found} usage(s) retrouvé(s) sur ${c.runs} · écart non disponible` : c ? p._t('us.checked', { a: c.found, b: c.runs, v: p._pct(c.gap) }) : '';
+  const checkText = c ? p._t('us.checked', { a: c.found, b: c.runs, v: p._pct(c.gap) }) : '';
   const checked = c ? `<div class="hint">${ehEsc(checkText)}</div>` : '';
   const body = named.length ? `${named.join('')}<div class="load">${EH_LANE_HOURS}<span></span><b></b></div>` : `<div class="hint">${ehEsc(p._t('us.learning'))}</div>`;
-  return `<section class="box us-detection"><div class="hd"><h3>${ehEsc(p._lang==='fr'?'Détection sans prise':p._t('us.no_plug'))}</h3>${quality}</div>${body}
+  return `<section class="box us-detection"><div class="hd"><h3>${ehEsc(p._t('us.no_plug'))}</h3>${quality}</div>${body}
     <details data-ui-open="us-detection"${p._uiOpen?.has('us-detection')?' open':''}><summary>${ehEsc(p._t('us.estimates'))}</summary>
     <div class="hint">${ehEsc(p._t('us.limits'))}</div>${checked}</details></section>`;
 };
@@ -176,11 +175,10 @@ const ehToName = (p, x) => {
 const ehSwitchBox = (p, u) => {
   const count = u.events.length || u.older || u.loads.length;
   const clear = count ? `<button class="copy danger" data-use-clear>${ehEsc(p._t(p._clearing ? 'us.clear_sure' : 'us.clear'))}</button>` : '';
-  const fr = p._lang==='fr';
-  return `<section class="box us-private"><div class="hd"><h3>${ehEsc(fr?'Confidentialité':p._t('us.title'))}</h3><span class="us-local">${ehEsc(fr?'Local':p._t('us.admins'))}</span></div>
-    <div class="hint">${ehEsc(fr?'Journal conservé dans Home Assistant et visible uniquement par les administrateurs.':p._t('us.privacy'))}</div>
-    <details data-ui-open="us-manage"${!u.enabled||p._clearing||p._uiOpen?.has('us-manage')?' open':''}><summary>${ehEsc(fr?'Gérer le journal':p._t('us.title'))}</summary>
-    ${fr?`<div class="hint">${ehEsc(p._t('us.privacy'))}</div>`:''}${u.humidity?'':`<div class="hint">${ehEsc(p._t('us.no_humidity'))}</div>`}
+  return `<section class="box us-private"><div class="hd"><h3>${ehEsc(p._t('us.title'))}</h3><span class="us-local">${ehEsc(p._t('us.admins'))}</span></div>
+    <div class="hint">${ehEsc(p._t('us.privacy'))}</div>
+    <details data-ui-open="us-manage"${!u.enabled||p._clearing||p._uiOpen?.has('us-manage')?' open':''}><summary>${ehEsc(p._t('tabs.settings'))}</summary>
+    ${u.humidity?'':`<div class="hint">${ehEsc(p._t('us.no_humidity'))}</div>`}
     <div class="answers"><button class="copy ${u.enabled ? '' : 'on'}" data-use-switch="${u.enabled ? '' : 'on'}">${ehEsc(p._t(u.enabled ? 'us.turn_off' : 'us.turn_on'))}</button>${clear}</div></details></section>`;
 };
 
@@ -352,8 +350,7 @@ export function ehDeviceList(p) {
     const [colour, icon] = ehOverviewBadge(c);
     return `<div class="ui-load"><span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 19)}</span><div><b>${ehEsc(c.name)}</b>${ehStrip((c.kwh || 0) / max, colour)}</div><div class="ui-reading"><b>${ehEsc(p._kwh(c.kwh))}</b><div class="hint">${ehEsc(p._kw2(c.kw))}</div></div></div>`;
   });
-  const extra = lines.length > 4 ? `<details data-ui-open="loads"${p._uiOpen?.has('loads') ? ' open' : ''}><summary>${ehEsc(p._t('mc.title'))} · +${lines.length - 4}</summary>${lines.slice(4).join('')}</details>` : '';
-  return p._box(p._lang === 'fr' ? 'Appareils suivis' : p._t('mc.title'), p._t('periods.today'), lines.slice(0,4).join('') + extra);
+  return p._box(p._t('mc.title'), p._t('periods.today'), lines.join(''));
 }
 
 // Keep gaps in the five-minute measurements visible, even on the compact profile.
@@ -445,17 +442,7 @@ export function ehBindSolar(p,root) {
     const at = (e.clientX-rect.left)*366/rect.width;
     show(rows.reduce((best,r,i) => Math.abs(x(r.t)-at)<Math.abs(x(rows[best].t)-at) ? i : best,0));
   };
-  rcOn(chart, 'pointerdown',e => {
-    if (!e.isPrimary || e.button !== 0) return;
-    chart.setPointerCapture(e.pointerId);
-    p._chartPointer = e.pointerId;
-    select(e);
-  });
-  rcOn(chart, 'pointermove',e => { if (chart.hasPointerCapture(e.pointerId)) select(e); });
-  rcOn(chart, 'lostpointercapture',() => {
-    p._chartPointer = null;
-    if (p._renderLater) { p._renderLater = false; p._softRender(); }
-  });
+  ehChartPointer(p, chart, select, () => index, show, false);
   rcOn(chart, 'keydown',e => {
     const to = {ArrowLeft:index-1,ArrowRight:index+1,ArrowDown:index-1,ArrowUp:index+1,Home:0,End:rows.length-1}[e.key];
     if (to != null) { e.preventDefault(); show(to); }

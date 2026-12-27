@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Vista compacta",
+    "detailed": "Fluxo detalhado",
+    "refresh": "Atualizar",
+    "panel": "painel",
+    "best_panel": "Melhor painel de hoje",
+    "waiting_sun": "À espera de produção solar",
+    "stored": "Energia armazenada",
+    "above_reserve": "Disponível acima da reserva",
+    "at_reserve": "Na reserva",
+    "available": "Disponíveis: {a}/{b}",
+    "assigned": "Atribuídos: {a}/{b}",
+    "duration": "Duração",
+    "same_days": "mesmos dias",
+    "readings": "Soma das leituras",
+    "gap": "Diferença",
+    "estimated_cost": "Custo estimado",
+    "rolling": "Períodos móveis",
+    "days": "{n} d"
+  },
   "title": "Energia",
   "tabs": {
     "overview": "Visão geral",

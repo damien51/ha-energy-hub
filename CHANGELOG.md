@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.0 - 2026-12-27
+
+### Features
+- The tabs are laid out again for phones, tablets and computers, in the colours of the Home Assistant theme: charts to drag along with a finger or read with the keyboard, a calendar of the gains to press, a timeline per use, the off-peak window in the **Planner** (#137).
+- **Overview**: a compact flow and the kWh hour by hour, one button away from the detailed flow and the power chart.
+- **Meters**: the electricity by week, month or year, water and gas each with their own period, and the totals counted by Veolia Compteur beside the sum of its daily readings.
+- **Uses**: a cycle interrupted by a restart of Home Assistant of 15 minutes at most goes on instead of being cut in two. When the plug counts its energy, what was used meanwhile is added.
+
+### Fixes
+- The energy of a cycle follows the counter of the plug when it has one, and its cost the price of each moment.
+- The hours are those of Home Assistant's time zone, also in a browser set to another one.
+
 ## 2.2.3 - 2026-12-27
 
 ### Fixes

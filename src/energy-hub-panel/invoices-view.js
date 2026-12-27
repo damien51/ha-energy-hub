@@ -100,7 +100,7 @@ const ehBillYears = (p, b, hint, compact) => {
       ['iv.volumes', since('billed_year'), guess('billed_year')],
       ['iv.prices', b.billed_price_change == null ? null : b.billed_price_change / 100, guess('billed_price_change') || guess('billed_price_year')],
     ].filter(([, v]) => v != null).map(([label, v, estimated]) => `<div class="bd-change"><span>${ehEsc(p._t(label))}</span>${ehBillRow(`${p._t('iv.same')}${estimated ? ` · ${p._t('iv.estimated')}` : ''}`, ehSigned(p, v))}</div>`).join('');
-    const title = p._lang === 'fr' ? 'Eau · comparaison annuelle' : p._t('iv.years');
+    const title = p._t('iv.years');
     return `<section class="box bd-years"><div class="hd"><h3>${ehEsc(title)}</h3><span class="hint">${ehEsc(hint || p._t('iv.invoices'))}</span></div>${years}${changes ? `<div class="bd-changes">${changes}</div>` : ''}</section>`;
   }
   const blocks = [
