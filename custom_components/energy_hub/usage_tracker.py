@@ -1,13 +1,13 @@
 """Follows the meters between two readings of the coordinator: an appliance switched on or off, a draw of water.
 
-Two things for everybody, in memory only: which metered appliance runs and for how long still, and the laundry left
-inside once it is over. The rest (who showers when, what the main meter gives away) goes to the journal, recorded only
-when an administrator turned it on.
+Live appliance status is available to everybody. Only when an administrator enables the private journal do we
+record uses and checkpoint running cycles so that short Home Assistant restarts do not split them.
 """
 
 from __future__ import annotations
 
 import re
+import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from .coordinator import EnergyHubCoordinator
 
 SAVE_DELAY = 300
+CHECKPOINT_DELAY = 60
 # Kept long enough to cover a bath and what the humidity does meanwhile.
 TRACE_SECONDS = 3 * 3600
 LAUNDRY_SECONDS = 1800
@@ -77,6 +78,11 @@ class Appliance:
     ready: float | None = None
 
 
+def cycles_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """The cycles going on, apart from the journal: written every minute, while the journal only grows."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.cycles.{entry_id}", private=True)
+
+
 def usages_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.usages.{entry_id}", private=True)
 
@@ -89,7 +95,11 @@ class UsageTracker:
         self.journal = Journal()
         entry_id = coordinator.config_entry.entry_id
         self.store = usages_store(hass, entry_id)
+        self.cycles_store = cycles_store(hass, entry_id)
         self.appliances: dict[str, Appliance] = {}
+        self._pending_cycles: dict[str, dict[str, Any]] = {}
+        self._save_due: float | None = None
+        self._checkpoint_dirty = False
         self._draws = DrawDetector()
         self._recent: deque[Draw] = deque(maxlen=12)
         self._uses, self._check = Recogniser(), Check()
@@ -105,10 +115,52 @@ class UsageTracker:
     # ---- life
     async def async_load(self) -> None:
         self.journal = Journal.from_json(await self.store.async_load())
+        if self.enabled and isinstance(saved := await self.cycles_store.async_load(), dict):
+            self._pending_cycles = {k: v for k, v in saved.items() if isinstance(v, dict) and not self._recorded(k, v)}
         self._listen()
 
+    def _recorded(self, key: str, saved: dict[str, Any]) -> bool:
+        """Whether the journal already has this cycle: Home Assistant stopped between the two writes."""
+        detector = saved.get("detector") or {}
+        start, active = detector.get("start"), detector.get("active")
+        if not isinstance(start, int | float) or not isinstance(active, int | float):
+            return True
+        return any(
+            e["start"] <= round(start) and e["end"] >= round(active)
+            for e in self.journal.events[-50:]
+            if e.get("key") == key or (e["kind"] == "meal" and saved.get("kind") == "cooking")
+        )
+
+    @property
+    def has_checkpoint(self) -> bool:
+        return self._checkpoint_dirty or (self.enabled and any(a.cycles.running for a in self.appliances.values()))
+
+    @callback
+    def _snapshot(self) -> dict[str, Any]:
+        """The cycles going on, and those of before the restart whose plug was not found again yet."""
+        self._save_due = None
+        self._checkpoint_dirty = False
+        if not self.enabled:
+            return {}
+        return self._pending_cycles | {
+            key: {
+                "power": a.source.power,
+                "energy": a.source.energy,
+                "kind": a.kind,
+                "detector": a.cycles.checkpoint(),
+                "litres": a.litres,
+                "level": a.level,
+                "points": a.trace.points.copy(),
+            }
+            for key, a in self.appliances.items()
+            if a.cycles.running
+        }
+
     async def async_save(self) -> None:
-        await self.store.async_save(self.journal.to_json())
+        if self.journal.last_id or self.journal.counts:
+            await self.store.async_save(self.journal.to_json())
+        if self.has_checkpoint:
+            await self.cycles_store.async_save(self._snapshot())
 
     @callback
     def stop(self) -> None:
@@ -119,6 +171,10 @@ class UsageTracker:
 
     @callback
     def set_enabled(self, enabled: bool) -> None:
+        if self.enabled and not enabled:
+            self._pending_cycles.clear()
+            self._checkpoint_dirty = True
+            self._checkpoint_later(1)
         self.enabled = enabled
         self._changes.clear()
         self._uses, self._check = Recogniser(), Check()
@@ -144,6 +200,8 @@ class UsageTracker:
             if not c.power or (kind := appliance_kind(c.name, c.power)) is None:
                 continue
             old = known.get(c.key)
+            if old and (old.source.power, old.source.energy, old.kind) != (c.power, c.energy, kind):
+                old = None
             cycles = old.cycles if old else CycleDetector(QUIET_SECONDS.get(kind, DEFAULT_QUIET_SECONDS))
             self.appliances[c.key] = a = Appliance(c, kind, cycles, doors.get(kind) if kind in LAUNDRY else None)
             if old:
@@ -153,6 +211,17 @@ class UsageTracker:
                 past = [e for e in self.journal.events if e.get("key") == c.key][-10:]
                 a.minutes = [(e["end"] - e["start"]) / 60 for e in past]
                 a.kwh = [e["kwh"] for e in past if e.get("kwh")]
+                saved = self._pending_cycles.pop(c.key, None)
+                if (
+                    self.enabled
+                    and isinstance(saved, dict)
+                    and (saved.get("power"), saved.get("energy"), saved.get("kind")) == (c.power, c.energy, kind)
+                    and cycles.resume(saved.get("detector", {}), dt_util.utcnow().timestamp())
+                ):
+                    a.litres = saved.get("litres", 0.0)
+                    a.level = saved.get("level")
+                    for at, kw in saved.get("points", []):
+                        a.trace.add(at, kw)
         watched = frozenset(
             e
             for e in (
@@ -233,11 +302,16 @@ class UsageTracker:
         self._power(t)
 
     def _cycle(self, key: str, a: Appliance, t: float) -> None:
-        reading = self.coordinator.reading
-        price = a.source.import_price or (reading.import_price if reading else None)
         was = a.cycles.running
         kw = self.coordinator.power_of(a.source.power)
-        cycle = a.cycles.feed(t, kw, price)
+        price, changed_at = a.source.import_price, None
+        if price is None:
+            price, changed_at = self.coordinator.cycle_price(t, a.cycles.price if was else None)
+        index = self.coordinator.cycle_index(a.source.energy)
+        cycle = a.cycles.feed(t, kw, price, index, changed_at)
+        if self.enabled and (was or a.cycles.running):
+            self._checkpoint_dirty = True
+            self._checkpoint_later(2 if was != a.cycles.running else CHECKPOINT_DELAY)
         if a.cycles.running and not was:
             a.litres, a.ready = 0.0, None
             a.trace = Trace()
@@ -262,7 +336,8 @@ class UsageTracker:
                 profile(a.trace.points, cycle.start, cycle.end),
                 a.level,
             )
-            self._save_later()
+            # At once: its checkpoint goes too.
+            self._save_later(2)
 
     def _water(self, t: float) -> None:
         index = self.coordinator.meter_index("water")
@@ -395,9 +470,11 @@ class UsageTracker:
             if (started := a.cycles.started) is None or a.kind == "cooking" or now - started < 60:
                 continue
             programme = self._programme(key, a, now)
-            minutes, used = (now - started) / 60, a.trace.used(started, now)[-1][1]
+            minutes, used = (now - started) / 60, a.cycles.kwh
             reading = self.coordinator.reading
-            price = a.source.import_price or (reading.import_price if reading else None)
+            price = a.source.import_price
+            if price is None and reading:
+                price = reading.import_price
             left = max(programme.kwh - used, 0.0) if programme else None
             out.append(
                 {
@@ -414,7 +491,7 @@ class UsageTracker:
                         "minutes": programme.minutes,
                         "curve": programme.curve,
                         # What it cost so far, and the rest at the price of now.
-                        "eur": round(a.cycles.eur + left * price, 2) if price else None,
+                        "eur": round(a.cycles.eur + left * price, 2) if price is not None else None,
                     },
                 }
             )
@@ -476,9 +553,25 @@ class UsageTracker:
         }
 
     @callback
-    def _save_later(self) -> None:
-        self.store.async_delay_save(self.journal.to_json, SAVE_DELAY)
+    def _save_later(self, delay: int = SAVE_DELAY) -> None:
+        self.store.async_delay_save(self.journal.to_json, delay)
+
+    @callback
+    def _checkpoint_later(self, delay: int) -> None:
+        # Frequent power updates must not keep pushing the same checkpoint into the future.
+        due = time.monotonic() + delay
+        if self.coordinator.demo or (self._save_due is not None and self._save_due <= due):
+            return
+        self._save_due = due
+        self.cycles_store.async_delay_save(self._snapshot, delay)
 
     async def async_clear(self) -> None:
         self.journal = Journal()
+        self._pending_cycles.clear()
+        self._save_due = None
+        self._checkpoint_dirty = False
+        for a in self.appliances.values():
+            a.cycles = CycleDetector(a.cycles.quiet)
+            a.trace, a.litres, a.level = Trace(), 0.0, None
         await self.store.async_remove()
+        await self.cycles_store.async_remove()

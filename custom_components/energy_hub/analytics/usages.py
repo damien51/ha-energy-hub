@@ -19,6 +19,7 @@ from statistics import mean, pstdev
 IDLE_KW = 0.015
 MIN_CYCLE_SECONDS = 180
 MIN_CYCLE_KWH = 0.03
+MAX_CYCLE_GAP = 900
 # Quiet time that ends a cycle: a dishwasher soaks and dries without drawing anything for a while.
 QUIET_SECONDS = {"dishwasher": 1500, "washing": 600, "dryer": 600, "cooking": 1500}
 DEFAULT_QUIET_SECONDS = 600
@@ -63,6 +64,14 @@ class CycleDetector:
     _last: float | None = None
     _kwh: float = 0.0
     _eur: float = 0.0
+    _price: float | None = None
+    # Counter, time, energy and cost at its last advance. Power estimates after
+    # this anchor are replaced, not added, when the plug reports its next delta.
+    _anchor: tuple[float, float, float, float] | None = None
+    # The counter before its first advance: somewhere inside a step (up to 1 kWh on some plugs), so it dates nothing.
+    _index: float | None = None
+    _price_seconds: float = 0.0
+    _resuming: bool = False
 
     @property
     def running(self) -> bool:
@@ -77,23 +86,113 @@ class CycleDetector:
         """What the cycle going on cost so far."""
         return self._eur
 
-    def feed(self, t: float, kw: float | None, price: float | None = None) -> Cycle | None:
+    @property
+    def kwh(self) -> float:
+        return self._kwh
+
+    @property
+    def price(self) -> float | None:
+        return self._price
+
+    def checkpoint(self) -> dict:
+        """Only for a running cycle in the opt-in journal."""
+        return {
+            "start": self._start,
+            "active": self._active,
+            "last": self._last,
+            "kwh": self._kwh,
+            "eur": self._eur,
+            "price": self._price,
+            "anchor": self._anchor,
+            "price_seconds": self._price_seconds,
+        }
+
+    def resume(self, saved: dict, now: float) -> bool:
+        """Never join runs across a long outage or an incompatible checkpoint."""
+        try:
+            start, active, last = (float(saved[k]) for k in ("start", "active", "last"))
+            if not start <= active <= last <= now or now - last > MAX_CYCLE_GAP:
+                return False
+            kwh, eur, seconds = (float(saved[k]) for k in ("kwh", "eur", "price_seconds"))
+            price = None if saved["price"] is None else float(saved["price"])
+            anchor = None
+            if saved["anchor"] is not None:
+                index, at, energy, cost = map(float, saved["anchor"])
+                if not start <= at <= last or index < 0 or not 0 <= energy <= kwh:
+                    return False
+                anchor = (index, at, energy, cost)
+            if kwh < 0 or not all(math.isfinite(v) for v in (start, kwh, eur, seconds, price or 0, *(anchor or ()))):
+                return False
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        self._start, self._active, self._last = start, active, last
+        self._kwh, self._eur, self._price = kwh, eur, price
+        self._anchor, self._price_seconds, self._resuming = anchor, seconds, True
+        return True
+
+    def feed(
+        self,
+        t: float,
+        kw: float | None,
+        price: float | None = None,
+        index: float | None = None,
+        changed_at: float | None = None,
+    ) -> Cycle | None:
         """One reading; returns the cycle it closes, if any."""
+        if self._last is not None and t < self._last:
+            return None
+        if self._resuming and kw is None and self._last is not None and t - self._last <= MAX_CYCLE_GAP:
+            # The first coordinator refresh may precede the plug coming online.
+            return None
         last, self._last = self._last, t
         dt = t - last if last is not None else 0.0
-        if dt > 900 and self._start is not None:
-            # Home Assistant was off: what happened meanwhile is unknown.
+        resuming, self._resuming = self._resuming, False
+        if dt > MAX_CYCLE_GAP and self.running:
             return self._close()
-        if kw is not None and kw > IDLE_KW:
-            if self._start is None:
-                self._start, self._kwh, self._eur = t, 0.0, 0.0
+        active = kw is not None and math.isfinite(kw) and kw > IDLE_KW
+        if not self.running:
+            if not active:
+                return None
+            self._start, self._kwh, self._eur = t, 0.0, 0.0
+            self._anchor, self._index, self._price_seconds, self._price = None, None, 0.0, price
+            dt = 0.0
+        # Tariffs apply to elapsed time, not just the price at the end of a gap.
+        rate = price if price is not None else self._price
+        old = self._price if self._price is not None else rate
+        before = dt if changed_at is None else min(dt, max(0.0, changed_at - (t - dt)))
+        weighted = before * (old or 0.0) + (dt - before) * (rate or 0.0)
+        self._price, self._price_seconds = rate, self._price_seconds + weighted
+        if active:
             self._active = t
-            kwh = kw * dt / 3600
-            self._kwh += kwh
-            self._eur += kwh * (price or 0.0)
-        elif self._start is not None and t - self._active >= self.quiet:
+            if not resuming:
+                self._kwh += kw * dt / 3600
+                self._eur += kw * weighted / 3600
+        if index is not None and math.isfinite(index) and index >= 0 and (resuming or t - self._active <= 120):
+            self._meter(t, index)
+        if not active and t - self._active >= self.quiet:
             return self._close()
         return None
+
+    def _meter(self, t: float, index: float) -> None:
+        """Replaces the estimate by the counter between two of its advances: only then is what it reads exact, whatever
+        its step. The energy before the first advance and after the last one stays estimated from the power."""
+        if self._anchor is None:
+            before, self._index = self._index, index
+            if before is None or index <= before:
+                return
+        else:
+            previous, at, energy, cost = self._anchor
+            delta, elapsed = index - previous, t - at
+            if delta <= 0 or elapsed <= 0:
+                # Ignore a temporary zero/reset; never count a return to the old index as usage.
+                return
+            # Allow for quantisation and non-simultaneous power and energy reports.
+            # Reject counter replacements, stale jumps and gaps spanning another run.
+            if elapsed <= MAX_CYCLE_GAP + 120 and delta <= 0.05 + 25 * elapsed / 3600:
+                self._kwh = energy + delta
+                self._eur = cost + delta * self._price_seconds / elapsed
+        self._anchor = (index, t, self._kwh, self._eur)
+        self._price_seconds = 0.0
 
     def _close(self) -> Cycle | None:
         start, self._start = self._start, None

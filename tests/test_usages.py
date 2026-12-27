@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from custom_components.energy_hub.analytics.usages import (
@@ -46,6 +48,69 @@ def test_a_restart_closes_the_cycle():
         detector.feed(i * 30, 2.0)
     assert detector.running
     assert detector.feed(9000, 2.0).kwh == pytest.approx(19 * 30 / 3600 * 2)
+
+
+def test_two_restarts_and_delayed_counter_do_not_lose_or_duplicate_energy():
+    detector = CycleDetector()
+    detector.feed(0, 0.6, 0.13, 20.0)
+    detector.feed(300, 0.6, 0.13, 20.05)
+    for t, index in [(900, 20.15), (1500, 20.25)]:
+        saved = json.loads(json.dumps(detector.checkpoint()))
+        detector = CycleDetector()
+        assert detector.resume(saved, t - 10)
+        detector.feed(t - 5, None)
+        detector.feed(t, 0.6, 0.13, None)
+        detector.feed(t + 10, 0.6, 0.13, index)
+        assert detector.kwh == pytest.approx(index - 20)
+    detector.feed(1800, 0.6, 0.13, 20.3)
+    cycle = detector.feed(2400, 0.0, 0.13, 20.3)
+    assert (cycle.start, cycle.end) == (0, 1800)
+    assert cycle.kwh == pytest.approx(0.3)
+    assert cycle.eur == pytest.approx(0.039)
+    assert detector.feed(2500, 0.0, 0.13, 20.3) is None
+
+
+@pytest.mark.parametrize(("step", "start"), [(1, 100.9), (1, 100.5), (0.1, 100.09), (0.01, 100.005)])
+def test_the_step_of_the_counter_adds_no_energy(step: float, start: float):
+    detector, used, cycle = CycleDetector(), 0.0, None
+    for t in range(0, 3601, 30):
+        used += 0.5 * 30 / 3600 if t else 0
+        detector.feed(t, 0.5, 0.2, int((start + used) / step + 1e-9) * step)
+    for t in range(3630, 4300, 30):
+        cycle = cycle or detector.feed(t, 0.0, 0.2, int((start + used) / step + 1e-9) * step)
+    assert cycle.kwh == pytest.approx(0.5, abs=0.01)
+    assert cycle.eur == pytest.approx(0.1, abs=0.002)
+
+
+def test_tariff_transition_during_outage_and_counter_reset():
+    d = CycleDetector()
+    d.feed(0, 3.6, 0.1, 100)
+    d.feed(300, 3.6, 0.1, 100.3)
+    resumed = CycleDetector()
+    assert resumed.resume(d.checkpoint(), 850)
+    resumed.feed(900, 3.6, 0.2, 100.9, changed_at=600)
+    assert resumed.eur == pytest.approx(0.6 * 0.1 + 0.3 * 0.2)
+    resumed.feed(930, 3.6, 0.2, 0)
+    resumed.feed(960, 3.6, 0.2, 100.96)
+    cycle = resumed.feed(1560, 0, 0.2, 100.96)
+    assert cycle.kwh == pytest.approx(0.96)
+    assert cycle.eur == pytest.approx(0.132)
+
+
+def test_resume_without_counter_does_not_extrapolate_or_join_stale_runs():
+    d = CycleDetector()
+    d.feed(0, 1, 0.2)
+    d.feed(360, 1, 0.2)
+    saved = d.checkpoint()
+    assert not CycleDetector().resume(saved, 3600)
+    assert not CycleDetector().resume(saved, 359)
+    assert not CycleDetector().resume({}, 600)
+    new = CycleDetector()
+    assert new.resume(saved, 720)
+    new.feed(720, 1, 0.0)
+    new.feed(1080, 1, 0.0)
+    assert new.kwh == pytest.approx(0.2)
+    assert new.eur == pytest.approx(0.02)
 
 
 def _draws(steps: list[tuple[float, float]]) -> list[Draw]:

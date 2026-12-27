@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Kompakt nézet",
+    "detailed": "Részletes áramlás",
+    "refresh": "Frissítés",
+    "panel": "panel",
+    "best_panel": "A mai legjobb panel",
+    "waiting_sun": "Várakozás napenergia-termelésre",
+    "stored": "Tárolt energia",
+    "above_reserve": "Elérhető a tartalék felett",
+    "at_reserve": "A tartalék szintjén",
+    "available": "Elérhető: {a}/{b}",
+    "assigned": "Hozzárendelve: {a}/{b}",
+    "duration": "Időtartam",
+    "same_days": "azonos napok",
+    "readings": "A leolvasások összege",
+    "gap": "Eltérés",
+    "estimated_cost": "Becsült költség",
+    "rolling": "Gördülő időszakok",
+    "days": "{n} nap"
+  },
   "title": "Energia",
   "tabs": {
     "overview": "Áttekintés",

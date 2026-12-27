@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Compacte weergave",
+    "detailed": "Gedetailleerde stroom",
+    "refresh": "Vernieuwen",
+    "panel": "paneel",
+    "best_panel": "Beste paneel vandaag",
+    "waiting_sun": "Wachten op zonneproductie",
+    "stored": "Opgeslagen energie",
+    "above_reserve": "Beschikbaar boven de reserve",
+    "at_reserve": "Op de reserve",
+    "available": "{a}/{b} beschikbaar",
+    "assigned": "{a}/{b} toegewezen",
+    "duration": "Duur",
+    "same_days": "dezelfde dagen",
+    "readings": "Som van de metingen",
+    "gap": "Verschil",
+    "estimated_cost": "Geschatte kosten",
+    "rolling": "Voortschrijdende perioden",
+    "days": "{n} d"
+  },
   "title": "Energie",
   "tabs": {
     "overview": "Overzicht",

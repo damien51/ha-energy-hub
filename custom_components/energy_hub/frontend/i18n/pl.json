@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Widok kompaktowy",
+    "detailed": "Szczegółowy przepływ",
+    "refresh": "Odśwież",
+    "panel": "panel",
+    "best_panel": "Najlepszy panel dzisiaj",
+    "waiting_sun": "Oczekiwanie na produkcję słoneczną",
+    "stored": "Zmagazynowana energia",
+    "above_reserve": "Dostępne powyżej rezerwy",
+    "at_reserve": "Na poziomie rezerwy",
+    "available": "Dostępne: {a}/{b}",
+    "assigned": "Przypisane: {a}/{b}",
+    "duration": "Czas trwania",
+    "same_days": "te same dni",
+    "readings": "Suma odczytów",
+    "gap": "Różnica",
+    "estimated_cost": "Szacowany koszt",
+    "rolling": "Okresy kroczące",
+    "days": "{n} d"
+  },
   "title": "Energia",
   "tabs": {
     "overview": "Przegląd",

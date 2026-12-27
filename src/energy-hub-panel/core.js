@@ -1,7 +1,30 @@
 // Energy Hub — sidebar panel. Draws everything itself (no Lovelace card): the illustrated banner, which folds into a
 // sticky bar on scroll, and the tabs: those of a solar home, or those of a home without panels. The data comes from
 // the integration's snapshot (websocket `energy_hub/subscribe`, pushed every 30 seconds).
-export const ENERGY_HUB_PANEL_VERSION = '2.2.3';
+import { rcOn } from "./in-place-redraw.js";
+
+export const ENERGY_HUB_PANEL_VERSION = '2.3.0';
+
+// Keep the captured node alive until the drag ends, then apply any pending update.
+export const ehChartPointer = (p, graph, pick, current, show, hover = true) => {
+  let start;
+  rcOn(graph, 'pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    start = current();
+    graph.setPointerCapture(e.pointerId);
+    p._chartPointer = e.pointerId;
+    pick(e);
+  });
+  rcOn(graph, 'pointermove', e => {
+    if ((hover && e.pointerType === 'mouse') || graph.hasPointerCapture(e.pointerId)) pick(e);
+  });
+  rcOn(graph, 'pointercancel', e => { if (p._chartPointer === e.pointerId) show(start); });
+  rcOn(graph, 'lostpointercapture', e => {
+    if (p._chartPointer !== e.pointerId) return;
+    p._chartPointer = null;
+    if (p._renderLater) p._deferRender();
+  });
+};
 
 // Copies text to the clipboard. The Clipboard API exists only in a secure context (HTTPS, localhost): over plain HTTP
 // (Home Assistant reached by its LAN address) it falls back to a hidden textarea and execCommand('copy'), then gives

@@ -70,7 +70,8 @@ async def test_a_removal_deletes_the_history_and_the_journal(hass: HomeAssistant
     journal = entry.runtime_data.tracker.journal
     journal.add("shower", 0, 400, litres=50)
     await entry.runtime_data.async_save()
-    kept = {f"{DOMAIN}.history.{entry.entry_id}", f"{DOMAIN}.usages.{entry.entry_id}"}
+    await entry.runtime_data.tracker.cycles_store.async_save({"washer": {}})
+    kept = {f"{DOMAIN}.{what}.{entry.entry_id}" for what in ("history", "usages", "cycles")}
     assert kept <= set(hass_storage)
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

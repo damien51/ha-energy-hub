@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Strnjen pogled",
+    "detailed": "Podroben tok",
+    "refresh": "Osveži",
+    "panel": "panel",
+    "best_panel": "Najboljši panel danes",
+    "waiting_sun": "Čakanje na sončno proizvodnjo",
+    "stored": "Shranjena energija",
+    "above_reserve": "Na voljo nad rezervo",
+    "at_reserve": "Na ravni rezerve",
+    "available": "Na voljo: {a}/{b}",
+    "assigned": "Dodeljeno: {a}/{b}",
+    "duration": "Trajanje",
+    "same_days": "isti dnevi",
+    "readings": "Vsota odčitkov",
+    "gap": "Razlika",
+    "estimated_cost": "Ocenjeni strošek",
+    "rolling": "Drseča obdobja",
+    "days": "{n} d"
+  },
   "title": "Energija",
   "tabs": {
     "overview": "Pregled",

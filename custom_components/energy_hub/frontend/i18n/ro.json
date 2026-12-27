@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Vedere compactă",
+    "detailed": "Flux detaliat",
+    "refresh": "Reîmprospătează",
+    "panel": "panou",
+    "best_panel": "Cel mai bun panou azi",
+    "waiting_sun": "Se așteaptă producția solară",
+    "stored": "Energie stocată",
+    "above_reserve": "Disponibil peste rezervă",
+    "at_reserve": "La nivelul rezervei",
+    "available": "Disponibile: {a}/{b}",
+    "assigned": "Asociate: {a}/{b}",
+    "duration": "Durată",
+    "same_days": "aceleași zile",
+    "readings": "Suma citirilor",
+    "gap": "Diferență",
+    "estimated_cost": "Cost estimat",
+    "rolling": "Perioade glisante",
+    "days": "{n} z"
+  },
   "title": "Energie",
   "tabs": {
     "overview": "Prezentare",

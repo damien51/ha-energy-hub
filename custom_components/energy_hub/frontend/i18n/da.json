@@ -1,4 +1,24 @@
 {
+  "ui": {
+    "compact": "Kompakt visning",
+    "detailed": "Detaljeret flow",
+    "refresh": "Opdater",
+    "panel": "panel",
+    "best_panel": "Bedste panel i dag",
+    "waiting_sun": "Venter på solproduktion",
+    "stored": "Lagret energi",
+    "above_reserve": "Til rådighed over reserven",
+    "at_reserve": "Ved reserven",
+    "available": "{a}/{b} tilgængelige",
+    "assigned": "{a}/{b} tildelt",
+    "duration": "Varighed",
+    "same_days": "samme dage",
+    "readings": "Sum af aflæsningerne",
+    "gap": "Forskel",
+    "estimated_cost": "Anslået pris",
+    "rolling": "Rullende perioder",
+    "days": "{n} d"
+  },
   "title": "Energi",
   "tabs": {
     "overview": "Oversigt",

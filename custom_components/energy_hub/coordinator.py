@@ -28,6 +28,7 @@ from .analytics.clearsky import CONDITION_CLOUDS, Plane, clearsky_power, cloud_f
 from .analytics.heating import Weather
 from .analytics.planning import price_at, price_series
 from .analytics.tariffs import normalize_color
+from .analytics.usages import MAX_CYCLE_GAP
 from .config import ANNOUNCED_ROLES, HOME_ROLES, MULTI_ROLES, TANK_FUELS, HubConfig, follow_gas_unit
 from .const import (
     CONF_ENTITIES,
@@ -71,6 +72,8 @@ TRANSLATED = frozenset(p.stem for p in (Path(__file__).parent / "translations").
 type EnergyHubConfigEntry = ConfigEntry[EnergyHubCoordinator]
 
 POWER_FACTORS = {"W": 0.001, "VA": 0.001, "kW": 1.0, "kVA": 1.0, "MW": 1000.0, "mW": 1e-6}
+# What a supplier counted itself since the first of the month and of the year.
+SUPPLIER_TOTALS = ("month", "month_cost", "this_year")
 ENERGY_FACTORS = {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0}
 # Litres and cubic metres are shown in m³; another unit (gallons, cubic feet) is kept as the meter gives it.
 VOLUME_FACTORS = recorder_history.VOLUME_FACTORS
@@ -427,8 +430,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_save(self) -> None:
         if not self.demo:
             await self.store.async_save(self.history.to_json())
-            if self.tracker.journal.last_id or self.tracker.journal.counts:
-                await self.tracker.async_save()
+            await self.tracker.async_save()
 
     @callback
     def _data_to_save(self) -> dict[str, Any]:
@@ -691,6 +693,36 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def power_of(self, entity_id: str | None) -> float | None:
         return power_kw(self.hass.states.get(entity_id)) if entity_id else None
 
+    def cycle_index(self, entity_id: str | None) -> float | None:
+        """Only cumulative energy sensors, never a restored or unrecognised value."""
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if not state or state.attributes.get("restored"):
+            return None
+        if state.attributes.get("unit_of_measurement") not in ENERGY_FACTORS:
+            return None
+        return _finite(energy_kwh(state))
+
+    def cycle_price(self, t: float, previous: float | None) -> tuple[float | None, float | None]:
+        """Use the live tariff; after a restart last_changed may just be the sensor's startup time."""
+        state = self._role_state("tariff_price")
+        price = _finite(_number(state))
+        changed = state.last_changed.timestamp() if price is not None else None
+        if price is None and self.reading:
+            price = self.reading.import_price
+        if previous is not None and price is not None and previous != price:
+            offer = contract_offer(self.cfg, self.installation)
+            if offer and offer.kind == "hphc":
+                now = dt_util.as_local(dt_util.utc_from_timestamp(t))
+                # Only a single HC/HP transition can occur during a short outage.
+                for start, end in offer.offpeak:
+                    for minute in (start, end):
+                        boundary = now.replace(hour=minute // 60 % 24, minute=minute % 60, second=0, microsecond=0)
+                        if boundary > now:
+                            boundary -= timedelta(days=1)
+                        if 0 <= t - boundary.timestamp() <= MAX_CYCLE_GAP:
+                            return price, boundary.timestamp()
+        return price, changed
+
     def meter_index(self, kind: str) -> tuple[float, str] | None:
         """The index of the main water or gas meter now, between two readings."""
         return self._meters().get(kind)
@@ -803,9 +835,17 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if what == "high_use" and limit is not None:
                             values["high_limit"] = limit / 1000
                 elif (value := _finite(_number(state))) is not None:
+                    # The totals of a month still shown once the next one began, until its first day is published.
+                    if what in SUPPLIER_TOTALS and self._past_month(state, source.period):
+                        continue
                     unit = state.attributes.get("unit_of_measurement")
                     values[what] = value * VOLUME_FACTORS.get(unit, 1.0)
         return out
+
+    @staticmethod
+    def _past_month(state: State, names: list[str]) -> bool:
+        month = next((v for k in names if isinstance(v := state.attributes.get(k), str)), None)
+        return month is not None and month[:7] != dt_util.now().strftime("%Y-%m")
 
     def _meters(self) -> dict[str, tuple[float, str]]:
         """The index of the electricity, water and gas meters: kWh, m³ (litres converted), else the meter's unit."""

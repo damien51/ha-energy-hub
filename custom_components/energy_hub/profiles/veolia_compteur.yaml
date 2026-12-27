@@ -12,6 +12,9 @@ supplier:
     forecast_cost: forecast_month_cost
     forecast_year: forecast_year
     forecast_year_cost: forecast_year_cost
+    month: monthly
+    month_cost: monthly_cost
+    this_year: yearly
     delay: reading_delay
     suspected_leak: suspected_leak
     high_use: high_usage
@@ -48,6 +51,8 @@ supplier:
     billed_price_year: billed_price_year
     billed_price_previous_year: billed_price_previous_year
     billed_price_change: billed_price_change
+  # The month its totals are of: those of a month that ended are left out.
+  period: [mois_reference]
   # What its alerts say of themselves: the litres over which a day counts, and how many days did.
   attributes:
     limit: [seuil_l]
