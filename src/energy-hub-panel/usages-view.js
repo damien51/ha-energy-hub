@@ -233,7 +233,7 @@ export function ehConsumerBadge(p,c) {
 
 // Use the very same artwork as the banner. Prefix SVG ids so the small illustration
 // still renders when the sticky header is collapsed (notably in Safari).
-function ehIllustration(p, tab) {
+export function ehIllustration(p, tab) {
   const m = { ...ehSceneModel(p, ehHeaderState(p)), tab, still: true };
   const house = tab === 'overview';
   const art = house

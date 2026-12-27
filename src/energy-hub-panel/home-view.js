@@ -3,7 +3,7 @@
 // are shown only when a tariff is known; the tariff and EcoWatt bands, water and gas only when their entities exist.
 import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_SCARCE, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehTicks, ehTint } from "./colours-helpers.js";
 import { ehLookAt, ehMoment } from "./now-view.js";
-import { ehAppliances, ehConsumerBadge, ehDisplayName, ehFeature, ehMeasure } from "./usages-view.js";
+import { ehAppliances, ehConsumerBadge, ehDisplayName, ehFeature, ehMeasure, ehIllustration } from "./usages-view.js";
 import { ehAllEnergies, ehCurrentMonth, ehThisMonth, ehMeterMore, ehPowerBox, ehReport, ehWaterAlerts, ehYears, ehMonthName, ehStrip } from "./energies-view.js";
 import { ehInvoices } from "./invoices-view.js";
 import { ehStatistics, ehParts, ehDayOf, ehTotal, ehRange, ehDayAt, ehCalendarWindow, ehMeterControls, ehSpell, ehSum, ehStatChart, ehSync, ehPublishedSeries, ehStatTiles } from "./stats-view.js";
@@ -289,38 +289,151 @@ export const ehHousehold = (p) => p._data.home ?? p._data.household;
 // ---------- Consumption
 const ehHeatmap = (p) => {
   const heat = ehHousehold(p).heat;
-  const max = Math.max(0.1, ...heat.flatMap(([, h]) => h.map((v) => v || 0)));
-  const cell = (day, h, v) => (v == null ? '<i class="none"></i>' : `<i style="background:color-mix(in srgb, ${EH_PEAK} ${Math.round(8 + (v / max) * 92)}%, var(--card-background-color))" title="${ehEsc(`${day} ${ehHour(p, h)} · ${p._num(v, 2)} kWh`)}"></i>`);
-  const rows = heat.map(([d, hours]) => {
-    const day = ehDate(p, d, { weekday: 'short' });
-    return `<span>${ehEsc(day)}</span>${hours.map((v, h) => cell(day, h, v)).join('')}`;
+  const title = p._t('hv.hourly');
+  const values = heat.flatMap(([,hours])=>hours).filter(Number.isFinite);
+  if (!values.length) return p._box(title,'',`<div class="hint">${ehEsc(p._t('no_data'))}</div>`);
+  const max = Math.max(...values);
+  const date = d=>ehDate(p,d,{day:'numeric',month:'short'});
+  const range = heat.length===1 ? date(heat[0][0]) : `${date(heat[0][0])} – ${date(heat.at(-1)[0])}`;
+  const today = p._data.generated.slice(0,10);
+  const hour = Math.floor(p._minute(Date.parse(p._data.generated)/1000)/60);
+  const energy = v=>`${p._num(v,v>0 && v<.01?3:2)} kWh`;
+  const hours = [];
+  const rows = heat.map(([d,slots])=>{
+    const day = ehDate(p,d,{weekday:'short'});
+    const cells = slots.map((v,h)=>{
+      if (!Number.isFinite(v)) return '<i class="none" aria-hidden="true"></i>';
+      const time = `${day} ${date(d)} · ${ehHour(p,h)} – ${ehHour(p,h+1)}`;
+      const value = energy(v);
+      const partial = d===today && h===hour;
+      const key = `${d}/${h}`;
+      const text = `${time} · ${value}${partial?' · '+p._t('st.partial'):''}`;
+      const intensity = Math.round(10+90*(max>0?v/max:0));
+      const index = hours.push({key,time,value,partial})-1;
+      return `<button data-slot="${index}" aria-label="${ehEsc(text)}" title="${ehEsc(text)}" style="--level:${intensity}%"></button>`;
+    });
+    return `<span>${ehEsc(day)}</span>${cells.join('')}`;
   });
-  return `<div class="heat">${rows.join('')}<span></span>${Array.from({ length: 24 }, (_v, h) => `<em>${h % 3 ? '' : h}</em>`).join('')}</div>`;
+  p._coHours = hours;
+  const axis = Array.from({length:24},(_,h)=>`<em>${h%4?'':h}</em>`).join('');
+  const legend = `<div class="co-scale"><span>0 kWh</span><i></i><span>${ehEsc(energy(max))}</span></div>`;
+  const step = (by,name,sign)=>`<button data-co-step="${by}" aria-label="${ehEsc(p._t(name))}">${sign}</button>`;
+  return p._box(title,range,`<div class="heat co-heat" role="group" aria-label="${ehEsc(title)}">${rows.join('')}<span></span>${axis}</div>
+    ${legend}<div class="co-cursor">${step(-1,'st.older','‹')}<div role="status"><span></span><b></b></div>${step(1,'st.newer','›')}</div>`);
+};
+
+export const ehBindConsumption = (p,root) => {
+  root.querySelector('[data-co-period]')?.addEventListener('change',e=>{
+    p._coPeriod = e.target.value;
+    p._render();
+    root.querySelector('[data-co-period]')?.focus({preventScroll:true});
+  });
+  const grid = root.querySelector('.co-heat');
+  if (!grid) return;
+  const cells = [...grid.querySelectorAll('[data-slot]')];
+  const info = root.querySelector('.co-cursor [role=status]');
+  const steps = [...root.querySelectorAll('[data-co-step]')];
+  const hours = p._coHours;
+  let index = -1;
+  const show = (next,focus=false,remember=true)=>{
+    if (!cells[next]) return;
+    if (index>=0) {
+      cells[index].tabIndex = -1;
+      cells[index].removeAttribute('aria-pressed');
+    }
+    index = next;
+    const item = hours[index];
+    if (remember) p._coSlot = item.key;
+    cells[index].tabIndex = 0;
+    cells[index].setAttribute('aria-pressed','true');
+    info.firstElementChild.textContent = item.time;
+    info.lastElementChild.textContent = item.value+(item.partial?` · ${p._t('st.partial')}`:'');
+    for (const step of steps) step.disabled = !cells[index+Number(step.dataset.coStep)];
+    if (focus) cells[index].focus({preventScroll:true});
+  };
+  cells.forEach((cell,i)=>{
+    cell.tabIndex = -1;
+    cell.addEventListener('click',()=>show(i));
+  });
+  const saved = hours.findIndex(h=>h.key===p._coSlot);
+  show(saved<0?hours.length-1:saved,false,false);
+  for (const step of steps) step.addEventListener('click',()=>show(index+Number(step.dataset.coStep)));
+  grid.addEventListener('keydown',e=>{
+    const moves = {ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:cells.length-1};
+    let next = moves[e.key];
+    if (e.key==='ArrowUp' || e.key==='ArrowDown') {
+      const slot = hours[index].key.split('/')[1];
+      const by = e.key==='ArrowUp'?-1:1;
+      next = index+by;
+      while (hours[next] && !hours[next].key.endsWith('/'+slot)) next+=by;
+    } else if (!Number.isInteger(next)) return;
+    e.preventDefault();
+    show(next,true);
+  });
 };
 
 const ehStandbyBoxes = (p) => {
   const s = ehHousehold(p).standby;
   if (!s) return p._box(p._t('hv.standby'), '', `<div class="hint">${ehEsc(p._t('hv.standby_learning'))}</div>`);
-  const max = Math.max(s.rest_w, ...s.items.map((i) => i.w), 1);
-  const rows = s.items.map((i) => ehBar(ehDisplayName(p, i.name), p._w(i.w), i.w / max, EH_VIOLET)).join('') + (s.rest_w >= 1 ? ehBar(p._t('hv.unmeasured'), p._w(s.rest_w), s.rest_w / max, EH_UNMEASURED) : '');
+  const fr = p._lang==='fr';
+  const ratio = s.w>0 ? Math.min(1,s.rest_w/s.w) : null;
+  const rows = s.items.map(i=>`<span>${ehEsc(ehDisplayName(p,i.name))} <b>${ehEsc(p._w(i.w))}</b></span>`).join('');
   const top = Math.max(...s.nights.map(([, w]) => w), 1);
   const since = s.rise?.since;
   const bars = s.nights.map(([d, w]) => `<i style="height:${((w / top) * 100).toFixed(1)}%;background:color-mix(in srgb, ${EH_VIOLET} ${since && d >= since ? 100 : 50}%, var(--card-background-color))" title="${ehEsc(`${ehDate(p, d, { day: 'numeric', month: 'short' })} · ${p._w(w)}`)}"></i>`).join('');
   const note = s.rise
     ? `${p._t('hv.standby_higher', { d: ehDate(p, since, { day: 'numeric', month: 'long' }), a: p._w(s.rise.after), b: p._w(s.rise.before) })}${s.rise.name ? ` ${p._t('hv.to_check', { v: s.rise.name })}` : ''}`
     : s.nights.length < 10 ? p._t('learning', { d: s.nights.length, n: 10 }) : p._t('hv.standby_steady');
-  return `<div class="grid2">${p._box(p._t('hv.standby'), p._t('hv.standby_hint', { v: p._w(s.w) }), rows)}${p._box(p._t('hv.nights'), '', `<div class="nights">${bars}</div><div class="hint">${ehEsc(note)}</div>`)}</div>`;
+  const history = s.nights.length ? `<details data-ui-open="co-nights"${p._uiOpen?.has('co-nights')?' open':''}>
+    <summary>${ehEsc(p._t('hv.nights'))}</summary><div class="nights">${bars}</div>
+    <div class="co-dates">${[s.nights[0],s.nights.at(-1)].map(([d,w])=>`<span>${ehEsc(ehDate(p,d,{day:'numeric',month:'short'}))} · ${ehEsc(p._w(w))}</span>`).join('')}</div>
+    <div class="hint">${ehEsc(p._t('hv.standby_hint',{v:p._w(s.w)}))}${s.share!=null?' · '+ehEsc(p._t('hv.of_a_day',{v:p._pct(s.share)})):''}</div></details>` : '';
+  return `<section class="box co-standby"><div class="hd"><h3>${ehEsc(fr?'Consommation de veille':p._t('hv.standby'))}</h3><strong>${ehEsc(p._w(s.w))}</strong></div>
+    <div class="co-rest"><span>${ehEsc(fr?'Part non mesurée':p._t('hv.unmeasured'))}</span><b>${ehEsc(p._w(s.rest_w))}${ratio==null?'':' · '+p._pct(ratio)}</b></div>
+    <div class="co-line"><i style="width:${(ratio??0)*100}%;background:${EH_VIOLET}"></i></div>
+    <div class="co-devices">${rows}</div><div class="hint${s.rise?' co-rise':''}">${ehEsc(note)}</div>${history}</section>`;
+};
+
+const ehConsumptionRanking = p=>{
+  const ranking = ehHousehold(p).ranking;
+  const keys = ['today','7d','30d','12m'].filter(k=>Array.isArray(ranking[k]));
+  const period = keys.includes(p._coPeriod)?p._coPeriod:keys[0];
+  const options = keys.map(k=>`<option value="${k}"${period===k?' selected':''}>${ehEsc(p._t(`periods.${k}`))}</option>`).join('');
+  const rows = (ranking[period]||[]).filter(r=>Number.isFinite(r.kwh));
+  const styles = ehHomeStyles(p);
+  const style = r=>styles[r.key] || {...styles.rest,name:r.name?ehDisplayName(p,r.name):styles.rest.name};
+  const max = Math.max(.01,...rows.map(r=>r.kwh));
+  const fr = p._lang==='fr';
+  const title = fr?'Répartition estimée':p._t('hv.draws');
+  const list = rows.map(r=>{
+    const {color,icon,name} = style(r);
+    const amount = `${p._num(r.kwh,r.kwh<1?2:1)} kWh`;
+    const cost = r.eur==null?'':`<span>${ehEsc(p._eur(r.eur))}</span>`;
+    return `<div class="co-item"><div class="co-name"><span class="pa" style="${ehTint(color)}">${ehIcon(icon,16)}</span><b>${ehEsc(name)}</b></div>
+      <div class="co-value"><b>${ehEsc(amount)}</b>${cost}</div>
+      <div class="co-line"><i style="width:${100*r.kwh/max}%;background:${color}"></i></div>
+      <span class="co-share">${ehEsc(p._pct(r.share,1))}</span></div>`;
+  }).join('');
+  const top = rows.filter(r=>r.key!=='rest' && Number.isFinite(r.share)).slice(0,2);
+  const insight = top.length===2 ? `<div class="co-insight">${ehIcon('chart-bar',18)}<span>${ehEsc(top.map(r=>style(r).name).join(' + '))} · <b>${p._pct(top[0].share+top[1].share,1)}${fr?' du total estimé':''}</b></span></div>`:'';
+  return `<section class="box co-ranking"><div class="hd"><h3>${ehEsc(title)}</h3>${keys.length?`<select data-co-period aria-label="${ehEsc(title)}">${options}</select>`:''}</div>
+    <div class="co-list">${list||`<div class="hint">${ehEsc(p._t('no_data'))}</div>`}</div>${insight}</section>`;
 };
 
 export const ehHomeConsumption = (p) => {
   const H = ehHousehold(p);
-  const { today, standby } = H;
-  return `<div class="ui-duo"><div class="ui-side"><section class="box">
-    ${ehFeature(p, 'consumption', `${p._t('role.grid_import_energy')} · ${p._t('today')}`, p._kwh(today.kwh), today.eur != null ? p._eur(today.eur) : '')}
-    <div class="kpis n3">${ehStat(p._t('hv.average_30'), p._kwh(H.avg_day_kwh), p._t('hv.a_day'))}${ehStat(p._t('hv.max_power'), today.peak_kw != null ? `${p._num(today.peak_kw, 1)} k${H.unit}` : '–', today.peak_at ? `${p._time(Date.parse(today.peak_at) / 1000)} · ${p._t('hv.of_kva', { v: H.kva })}` : '')}${ehStat(p._t('hv.standby'), standby ? p._w(standby.w) : '–', standby?.share != null ? p._t('hv.of_a_day', { v: p._pct(standby.share) }) : '')}</div></section>
-    ${p._box(p._t('hv.hourly'), p._t('hv.hourly_hint'), ehHeatmap(p))}</div>
-    ${ehRankingBox(p, p._t('hv.draws'), H.ranking.today, p._t('today'))}
-    </div>${ehStandbyBoxes(p)}`;
+  const { today } = H;
+  const fr = p._lang==='fr';
+  const title = fr?'Réseau aujourd’hui':`${p._t('role.grid_import_energy')} · ${p._t('today')}`;
+  const peak = today.peak_at?p._time(Date.parse(today.peak_at)/1000):'';
+  const average = ehStat(fr?'Moyenne · 30 j':p._t('hv.average_30'),p._kwh(H.avg_day_kwh)+(fr && H.avg_day_kwh!=null?' / j':''),fr?'':p._t('hv.a_day'));
+  const power = ehStat(fr && peak?`Pic à ${peak}`:p._t('hv.max_power'),today.peak_kw!=null?`${p._num(today.peak_kw,1)} k${H.unit}`:'–',fr?'':peak);
+  const contract = ehStat(p._t('contract'),H.kva!=null?`${p._num(H.kva,H.kva%1?1:0)} kVA`:'–',H.kva_assumed?p._t('assumed'):'');
+  return `<div class="co-layout"><div class="ui-side"><section class="box co-hero">
+    <div class="ui-feature"><div><h3><span class="pa" style="${ehTint(EH_BLUE)}">${ehIcon('transmission-tower',17)}</span>${ehEsc(title)}</h3>
+    <strong>${ehMeasure(p._kwh(today.kwh))}</strong><div class="hint">${today.eur!=null?ehEsc(p._eur(today.eur)+(fr?' de soutirage':'')):''}</div></div>${ehIllustration(p,'consumption')}</div>
+    <div class="kpis n3">${average}${power}${contract}</div></section>
+    ${ehHeatmap(p)}${ehStandbyBoxes(p)}</div>${ehConsumptionRanking(p)}</div>`;
 };
 
 // ---------- Budget
