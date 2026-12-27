@@ -136,23 +136,99 @@ export const ehMonthBar = (p, rows) => {
   return `<div class="allbar">${parts}${ahead}${mark}</div>`;
 };
 
-export const ehAllEnergies = (p) => {
+export const ehBudgetStatus = (p, spent, projected, budget) => {
+  if (!budget) return '';
+  const actual = spent > budget;
+  if (!actual && projected == null) return '';
+  const delta = (actual ? spent : projected) - budget;
+  if (Math.abs(delta) < .005) return '';
+  const amount = p._eur(Math.abs(delta), Math.abs(delta) < 1 ? 2 : 0);
+  const label = p._t(delta > 0 ? 'hv.over_budget' : 'hv.under_budget', { v: amount });
+  const when = p._lang === 'fr' ? (actual ? 'Déjà dépensé' : 'Prévision') : p._t(actual ? 'hv.spent' : 'mt.expected');
+  return `<span class="bd-status${delta > 0 ? ' over' : ''}">${ehEsc(`${when} : ${label}`)}</span>`;
+};
+
+export const ehAllEnergies = (p, nav) => {
   const total = p._data.utilities?.total;
-  if (!total) return '';
-  const rows = ehMonthRows(p);
-  const max = ehMonthTop(total);
-  const over = total.over == null ? '' : p._t(total.over > 0 ? 'hv.over_budget' : 'hv.under_budget', { v: p._eur(Math.abs(total.over), 0) });
+  if (!total) return nav;
+  const rows = ehMonthRows(p).map(r => r.kind === 'electricity' ? { ...r, colour: 'var(--sun)' } : r);
+  const fr = p._lang === 'fr';
   const name = ehCurrentMonth(p);
   const line = (r) => {
-    const cell = (label, v) => `<div class="cell"><div class="k1">${ehEsc(label)}</div><b>${ehEsc(p._eur(v, 0))}</b></div>`;
-    const [colour, icon] = EH_ENERGY[r.kind];
-    const strip = r.budget ? `${ehStrip(r.eur / r.budget, r.projected_eur > r.budget ? EH_RED : colour)}<div class="t3">${ehEsc(p._t('mt.of_budget', { a: p._pct(r.eur / r.budget), b: p._eur(r.budget, 0) }))}</div>` : `${ehStrip(r.eur / max, colour)}<div class="t3">${ehEsc(p._t('mt.no_budget'))}</div>`;
-    return `<div class="erow"><span class="pa sm" style="${ehTint(colour)}">${ehIcon(icon, 15)}</span><span class="ename">${ehEsc(p._t(`hv.meter.${r.kind}`))}</span><div class="bar2">${strip}</div>${cell(p._t('hv.spent'), r.eur)}${cell(p._t('mt.expected'), r.projected_eur)}${cell(p._t('mt.year_ago'), r.year)}</div>`;
+    const label = [p._t(`hv.meter.${r.kind}`), r.kind === 'electricity' && p._data.household && p._t('role.grid_import_energy')].filter(Boolean).join(' · ');
+    const notes = [
+      r.projected_eur != null && p._t('mt.expected_v', { v: p._eur(r.projected_eur, 0) }),
+      r.year != null && `${p._t('mt.year_ago')} : ${p._eur(r.year, 0)}`,
+      r.budget && p._t('mt.of_budget', { a: p._pct(r.eur / r.budget), b: p._eur(r.budget, 0) }),
+    ].filter(Boolean).join(' · ');
+    return `<div class="bd-energy"><span class="pa" style="${ehTint(r.colour)}">${ehIcon(EH_ENERGY[r.kind][1])}</span>
+      <div><b>${ehEsc(label)}</b>${notes ? `<div class="hint">${ehEsc(notes)}</div>` : ''}</div><strong>${ehEsc(p._eur(r.eur, 0))}</strong>
+      ${r.budget ? `<div class="bd-limit">${ehStrip(r.eur / r.budget, r.colour)}${ehBudgetStatus(p, r.eur, r.projected_eur, r.budget)}</div>` : ''}</div>`;
   };
-  const expected = total.projected_eur != null ? p._t('mt.expected_v', { v: p._eur(total.projected_eur, 0) }) : '';
-  const title = p._t('mt.all', { m: name.charAt(0).toUpperCase() + name.slice(1) });
+  const expected = total.projected_eur != null ? p._t('mt.expected_v', { v: p._eur(total.projected_eur, 0) }) + (fr ? (p._data.billing ? ' en fin de période' : ' en fin de mois') : '') : '';
+  const title = fr ? `Dépenses · ${name}` : p._t('mt.all', { m: name.charAt(0).toUpperCase() + name.slice(1) });
   const limit = total.budget ? p._t('hv.budget_line', { v: p._eur(total.budget, 0) }) : '';
-  return `<section class="box">${ehFeature(p, 'budget', title, p._eur(total.eur, 0), [expected, limit, over].filter(Boolean).join(' · '))}${ehMonthBar(p, rows)}${rows.map(line).join('')}</section>`;
+  return `<section class="box bd-hero">${nav}${ehFeature(p, 'budget', title, p._eur(total.eur, 0), [expected, limit].filter(Boolean).join(' · '))}
+    ${ehMonthBar(p, rows)}${ehBudgetStatus(p, total.eur, total.projected_eur, total.budget)}${rows.map(line).join('')}</section>`;
+};
+
+// The cursor stops only on supplied readings (never interpolate an unpublished day).
+export const ehBudgetChart = (p, key, title, width, height, drawing, points, initial) => {
+  if (!points.length) return '';
+  const marks = points.map(({ x, text, dots }) => `<g data-bd-x="${x}" data-text="${ehEsc(text)}">
+    <path d="M${x} 8V${height - 18}" stroke="var(--muted)" stroke-dasharray="3 4"/>
+    ${dots.map(([y, colour]) => `<circle cx="${x}" cy="${y}" r="5" fill="${colour}" stroke="var(--surface)" stroke-width="2"/>`).join('')}</g>`).join('');
+  return `<div class="bd-plot"><svg class="curve${p._isNarrow() ? ' narrow' : ''}" viewBox="0 0 ${width} ${height}" data-budget-chart="${key}"
+    data-initial="${initial}" tabindex="0" role="slider" aria-label="${ehEsc(title)}" aria-valuemin="0" aria-valuemax="${points.length - 1}"
+    aria-valuenow="${initial}" aria-valuetext="${ehEsc(points[initial].text)}">${drawing}${marks}</svg>
+    <output>${ehEsc(points[initial].text)}</output></div>`;
+};
+
+const ehBindBudgetChart = (p, graph) => {
+  const points = [...graph.querySelectorAll('[data-bd-x]')];
+  const last = points.length - 1;
+  const initial = Number(graph.dataset.initial);
+  const key = graph.dataset.budgetChart;
+  const saved = p._budgetPick?.[key];
+  let index = initial;
+  const show = (next) => {
+    points[index].classList.remove('selected');
+    index = Math.max(0, Math.min(last, next));
+    const point = points[index];
+    point.classList.add('selected');
+    graph.nextElementSibling.textContent = point.dataset.text;
+    graph.setAttribute('aria-valuenow', index);
+    graph.setAttribute('aria-valuetext', point.dataset.text);
+    (p._budgetPick ??= {})[key] = index === initial ? null : { index, day: p._data.generated.slice(0, 10) };
+  };
+  const pick = (e) => {
+    const rect = graph.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * graph.viewBox.baseVal.width / rect.width;
+    const distance = pt => Math.abs(Number(pt.dataset.bdX) - x);
+    show(points.reduce((best, pt, i) => distance(pt) < distance(points[best]) ? i : best, 0));
+  };
+  let start;
+  graph.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    start = index;
+    graph.setPointerCapture(e.pointerId);
+    p._chartPointer = e.pointerId;
+    pick(e);
+  });
+  graph.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse' || graph.hasPointerCapture(e.pointerId)) pick(e);
+  });
+  graph.addEventListener('pointercancel', e => { if (p._chartPointer === e.pointerId) show(start); });
+  graph.addEventListener('lostpointercapture', e => {
+    if (p._chartPointer !== e.pointerId) return;
+    p._chartPointer = null;
+    if (p._renderLater) p._deferRender();
+  });
+  graph.addEventListener('keydown', e => {
+    const next = { Home: 0, End: last, Escape: initial, ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, ArrowDown: index - 1 }[e.key];
+    if (Number.isInteger(next)) { e.preventDefault(); show(next); }
+  });
+  show(saved?.day === p._data.generated.slice(0, 10) ? saved.index : initial);
 };
 
 // ---------- this year and the last one
@@ -170,16 +246,31 @@ export const ehYears = (p) => {
   const narrow = p._isNarrow();
   const W = narrow ? 360 : 680;
   const x0 = 34;
-  const max = Math.max(...[...now, ...before].map(([, v]) => v)) * 1.08;
+  const max = Math.max(1, ...[...now, ...before].map(([, v]) => v)) * 1.08;
   const X = (m) => x0 + 14 + (m / 11) * (W - 28 - x0);
   const Y = (v) => 150 - (v / max) * 138;
   const path = (points) => points.map(([m, v], i) => `${i && points[i - 1][0] === m - 1 ? 'L' : 'M'}${X(m).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
   const axis = ehTicks(max).filter((v) => v > 0 && v <= max).map((v) => `<path d="M${x0} ${Y(v).toFixed(1)}H${W - 4}" stroke="var(--divider-color)" stroke-width=".5"/><text class="svgt" x="${x0 - 5}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${p._num(v, 0)}</text>`).join('');
-  const dots = (points, colour) => points.map(([m, v, going]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.4" fill="${going ? 'var(--card-background-color)' : colour}" stroke="${colour}" stroke-width="1.6"><title>${ehEsc(`${ehMonthName(p, `${year}-${String(m + 1).padStart(2, '0')}`)} · ${p._eur(v, 0)}`)}</title></circle>`).join('');
+  const dots = (points, colour) => points.map(([m, v, going]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.4" fill="${going ? 'var(--surface)' : colour}" stroke="${colour}" stroke-width="1.6"/>`).join('');
   const names = Array.from({ length: 12 }, (_, m) => (m % (narrow ? 3 : 1) ? '' : `<text class="svgt" x="${X(m).toFixed(1)}" y="166" text-anchor="middle">${ehEsc(new Date(2026, m, 15).toLocaleDateString(p._locale, { month: 'short' }))}</text>`)).join('');
-  const legend = `<div class="legend"><span class="chip"><span class="sw" style="background:${EH_AMBER}"></span>${year}</span>${before.length ? `<span class="chip"><span class="sw" style="background:var(--secondary-text-color)"></span>${year - 1}</span>` : ''}<button class="copy" data-csv>${ehEsc(p._t('mt.csv'))}</button></div>`;
+  const legend = `<div class="legend"><span class="chip"><span class="sw" style="background:var(--sun)"></span>${year}</span>${before.length ? `<span class="chip"><span class="sw" style="background:var(--muted)"></span>${year - 1}</span>` : ''}<button class="copy" data-csv>${ehEsc(p._t('mt.csv'))}</button></div>`;
   const hint = forecast != null ? p._t('hv.forecast_month', { m: ehMonthName(p, current) }) : '';
-  return p._box(p._t('mt.years'), hint, `${legend}<svg class="curve${narrow ? ' narrow' : ''}" viewBox="0 0 ${W} 170" role="img" aria-label="${ehEsc(p._t('mt.years'))}">${axis}<path d="${path(before)}" fill="none" stroke="var(--secondary-text-color)" stroke-width="1.6" stroke-dasharray="4 4"/><path d="${path(now)}" fill="none" stroke="${EH_AMBER}" stroke-width="2.4"/>${dots(before, 'var(--secondary-text-color)')}${dots(now, EH_AMBER)}${names}</svg>`);
+  const drawing = `${axis}<path d="${path(before)}" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="4 4"/><path d="${path(now)}" fill="none" stroke="var(--sun)" stroke-width="2.4"/>${dots(before, 'var(--muted)')}${dots(now, 'var(--sun)')}${names}`;
+  const months = [...new Set([...now, ...before].map(([m]) => m))].sort((a, b) => a - b);
+  const points = months.map(m => {
+    const marks = [];
+    const text = [new Date(year, m, 15).toLocaleDateString(p._locale, { month: 'long' })];
+    for (const [series, y, colour] of [[now, year, 'var(--sun)'], [before, year - 1, 'var(--muted)']]) {
+      const row = series.find(([i]) => i === m);
+      if (!row) continue;
+      const amount = p._eur(row[1]);
+      text.push(`${y} : ${row[2] && forecast != null ? p._t('mt.expected_v', { v: amount }) : amount}`);
+      marks.push([Y(row[1]), colour]);
+    }
+    return { x: X(m), text: text.join(' · '), dots: marks };
+  });
+  const initial = months.indexOf(Number(current.slice(5)) - 1);
+  return p._box(p._t('mt.years'), hint, legend + ehBudgetChart(p, 'years', p._t('mt.years'), W, 170, drawing, points, initial < 0 ? points.length - 1 : initial));
 };
 
 /** The months as a spreadsheet opens them: the separators of the language (a comma for decimals asks for semicolons). */
@@ -226,6 +317,7 @@ export const ehReport = (p) => {
 };
 
 export const ehBindEnergies = (p, root) => {
+  for (const graph of root.querySelectorAll('[data-budget-chart]')) ehBindBudgetChart(p, graph);
   for (const el of root.querySelectorAll('[data-budget]')) {
     el.addEventListener('click', () => {
       p._budgetView = el.dataset.budget;

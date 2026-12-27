@@ -2126,9 +2126,7 @@ export class EnergyHubPanel extends HTMLElement {
         production: this._production, losses: this._losses, finances: this._finances,
         batteries: this._batteries, usages: ehUsages, planner: ehPlanner, heating: ehHeating, settings: this._settingsTab,
       }[this._tab];
-      const imports = this._data.household && this._tab === 'budget'
-        ? `<div class="hint">${ehEsc(this._t('role.grid_import_energy'))}</div>` : '';
-      body = `${this._header()}<main data-view="${this._tab}" class="${this._data.home ? 'home' : ''}">${imports}${content.call(this, this)}</main>`;
+      body = `${this._header()}<main data-view="${this._tab}" class="${this._data.home ? 'home' : ''}">${content.call(this, this)}</main>`;
     }
     const html = `<style>${EH_CSS}${ENERGY_HUB_PHONE_CSS}${EH_UI_CSS}</style><div class="scroll ${this._narrow ? 'narrow' : ''}">${body}</div>`;
     if (soft && html === this._drawn) return;
@@ -2139,6 +2137,7 @@ export class EnergyHubPanel extends HTMLElement {
     const chartFocus = this.shadowRoot.activeElement?.classList?.contains('hit');
     const solarFocus = this.shadowRoot.activeElement?.classList?.contains('pv-profile');
     const batteryFocus = this.shadowRoot.activeElement?.classList?.contains('bt-graph');
+    const budgetFocus = this.shadowRoot.activeElement?.dataset?.budgetChart;
     this.shadowRoot.innerHTML = html;
     const sc = this.shadowRoot.querySelector('.scroll');
     sc.scrollTop = top;
@@ -2157,6 +2156,7 @@ export class EnergyHubPanel extends HTMLElement {
     if (chartFocus) this.shadowRoot.querySelector('svg.curve .hit')?.focus({ preventScroll: true });
     if (solarFocus) this.shadowRoot.querySelector('.pv-profile')?.focus({ preventScroll: true });
     if (batteryFocus) this.shadowRoot.querySelector('.bt-graph')?.focus({ preventScroll: true });
+    if (budgetFocus) this.shadowRoot.querySelector(`[data-budget-chart="${budgetFocus}"]`)?.focus({ preventScroll: true });
   }
 
   _bindModules(root) {
