@@ -5,7 +5,11 @@ import { ehThisMonth } from "./energies-view.js";
 import { EH_AMBER, EH_OK, EH_TEAL, ehEsc, ehInk } from "./colours-helpers.js";
 
 const EH_CURVE_W = 660;
-const ehSpan = (p, minutes) => (minutes < 90 ? `${Math.max(Math.round(minutes), 1)} min` : `${p._num(minutes / 60, 1)} h`);
+export const ehSpan = (p, minutes) => {
+  const n = Math.max(1, Math.round(minutes));
+  if (n < 60) return `${n} min`;
+  return `${Math.floor(n/60)} h${n%60 ? ` ${String(n%60).padStart(2,'0')}` : ''}`;
+};
 const ehKindName = (p, m) => m.name || p._t(`us.kind.${m.kind}`);
 
 /** A curve of equal parts over `minutes`, as steps, on a scale of `whole` minutes and `top` kW. */
@@ -42,7 +46,7 @@ const ehAtWork = (p, m) => {
   const legend = [p._t('mc.now'), g ? p._t('mc.learnt', { n: g.times }) : '', heats ? p._t('mc.heats') : ''].filter(Boolean).join(' ; ');
   const title = g ? (g.name || p._t('mc.unnamed')) : p._t('mc.unknown');
   const big = left != null ? ehSpan(p, left) : p._t('us.since', { v: ehSpan(p, m.minutes) });
-  const under = left != null ? [p._t('mc.over', { t: p._time(now + left * 60) }), g.eur != null ? p._t('mc.expected', { v: p._eur(g.eur) }) : ''].filter(Boolean).join(', ') : p._kwh(m.kwh);
+  const under = [m.kwh != null ? `${p._num(m.kwh,2)} kWh` : '', left != null ? p._t('mc.over', { t: p._time(now + left * 60) }) : '', g?.eur != null ? p._t('mc.expected', { v: p._eur(g.eur) }) : ''].filter(Boolean).join(' · ');
   return p._box(ehKindName(p, m), '', `<div class="atwork"><div><div style="color:${ehInk(g ? EH_OK : 'var(--secondary-text-color)')}">${ehEsc(title)}</div><div class="big">${ehEsc(big)}</div><div class="t3">${ehEsc(under)}</div></div><div>${drawing}<div class="hint">${ehEsc(legend)}</div></div></div>`);
 };
 
@@ -72,8 +76,8 @@ export const ehMachines = (p, u) => {
 /** The two views of the Uses: the journal and the machines, once there is one. */
 export const ehUsesNav = (p, u) => {
   if (!u.machines?.length && !u.at_work?.length) return '';
-  const button = (key, label) => `<button class="${(p._usesView || 'journal') === key ? 'on' : ''}" data-uses="${key}">${ehEsc(p._t(label))}</button>`;
-  return `<div class="seg">${button('journal', 'us.journal')}${button('machines', 'mc.title')}</div>`;
+  const button = (key, label) => `<button class="${(p._usesView || 'journal') === key ? 'on' : ''}" data-uses="${key}" aria-pressed="${(p._usesView || 'journal') === key}">${ehEsc(p._t(label))}</button>`;
+  return `<div class="seg us-nav">${button('journal', 'us.journal')}${button('machines', 'mc.title')}</div>`;
 };
 
 export const ehBindMachines = (p, root, edit) => {

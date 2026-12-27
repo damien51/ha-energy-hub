@@ -556,6 +556,80 @@ main>.kpis>.kpi,.ui-side>.kpis>.kpi,.instrument .mvals>div{background:var(--surf
 .ui-duo .best{padding-block:14px}
 main[data-view=planner] .kpis.n2 .k2{font-size:18px}
 main[data-view=planner] .ui-feature strong{font-size:clamp(20px,4cqw,28px)}
+.us-layout{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px}
+.us-layout>.ui-side{min-width:0}
+@container hub (width >= 810px){.us-layout{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}}
+[data-view=usages] .box{container:usage / inline-size;overflow-wrap:anywhere}
+[data-view=usages] .us-hero{background:radial-gradient(ellipse at 68% 48%,color-mix(in srgb,var(--sun) 9%,transparent),transparent 58%),var(--surface)}
+[data-view=usages] .us-nav{display:flex;padding:4px;box-sizing:border-box;margin:0;width:100%;border-radius:14px;background:var(--soft);gap:3px}
+[data-view=usages]>.us-nav{max-width:570px}
+[data-view=usages] .us-nav button{flex:1;background:transparent;min-height:36px;color:var(--muted)}
+[data-view=usages] .us-nav button.on{background:var(--surface);color:var(--ink);box-shadow:0 2px 6px #152d4921}
+.us-hero .us-nav+.ui-feature{margin-top:17px}
+.us-hero .ui-feature strong{font-size:clamp(21px,5.6cqw,29px);line-height:1.12;margin:7px 0}
+.us-hero .ui-feature .ui-art{width:39%;max-width:205px}
+.us-hero .lane{grid-template-columns:minmax(0,27%) minmax(0,1fr);gap:8px;margin:6px 0}
+.us-hero .lane:not(.hours)>div{height:24px;overflow:hidden;border-radius:6px;background:repeating-linear-gradient(90deg,var(--soft) 0 calc(12.5% - 1px),var(--surface) calc(12.5% - 1px) 12.5%)}
+.us-hero .lane button{position:absolute;border:0;border-radius:5px;inset-block:0;cursor:pointer;padding:0;min-width:4px}
+.us-hero .lane button:is(:hover,:focus-visible){outline:2px solid var(--ink);outline-offset:-2px}
+.us-hero .lane.hours{margin-bottom:0}
+.us-date{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;color:var(--muted);margin:14px 0 2px}
+.us-date:first-letter{text-transform:uppercase}
+.us-date:after{content:'';flex:1;height:1px;background:var(--edge)}
+.us-record{padding:12px 0;font-size:14px;scroll-margin:80px}
+.us-record+.us-record{border-top:1px solid var(--edge)}
+.us-record:last-child{padding-bottom:0}
+.us-record:focus{outline:2px solid var(--action);outline-offset:4px;border-radius:10px;background:var(--soft)}
+.us-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:9px;align-items:center}
+.us-head .hint{margin-top:3px}.us-head b,.us-metrics b,.us-layout .event.use b{font-weight:650}
+.us-head strong,.us-layout .event.use b{white-space:nowrap;font-size:16px;letter-spacing:-.3px}
+.us-layout .pa{width:34px;height:34px;border-radius:11px}
+.us-head .copy.bare{height:34px;width:34px;display:grid;place-items:center;padding:0;color:var(--muted);background:var(--soft)}
+.us-head .copy.bare:hover{color:var(--error-color,#c7424b)}
+.us-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(88px,100%),1fr));margin-top:10px;padding:10px 0;background:var(--soft);border-radius:12px;row-gap:6px}
+.us-metrics>div{padding-inline:12px}.us-metrics>div+div{border-left:1px solid var(--edge)}
+.us-metrics b{display:block;margin-top:3px;font-size:15px}
+.us-record>.hint{margin-top:7px}
+.us-layout .event.use{padding:13px 0;gap:10px}.us-layout .event.use:last-child{padding-bottom:0}
+.us-layout .event.use .tt{min-width:0}.us-layout .event.use .t3{margin-top:3px}
+.us-layout .event.use:first-of-type{border-top:0}
+.us-layout .hint,.us-private .hint{line-height:1.45}
+.us-local{display:flex;align-items:center;gap:5px;padding:5px 9px;border-radius:13px;color:var(--positive);background:color-mix(in srgb,var(--positive) 10%,var(--surface));font-size:12px;font-weight:600}
+.us-local:before{content:'';width:7px;height:7px;background:currentColor;border-radius:50%}
+.us-private details,.us-detection details{margin-top:10px;border-top:1px solid var(--edge)}
+[data-view=usages] details[data-ui-open] summary{font-weight:550;line-height:1.4;padding-bottom:2px}
+[data-view=usages] details[open] summary{margin-bottom:8px}
+.us-detection details .hint+.hint{margin-top:8px;padding:10px;border-radius:10px;background:var(--soft)}
+[data-view=usages] .answers>*{box-sizing:border-box;max-width:100%;white-space:normal}
+[data-view=usages] .atwork{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+[data-view=usages] .atwork .big{font-size:clamp(21px,4cqw,29px);font-weight:650;color:var(--positive)}
+[data-view=usages] .cycle{background:linear-gradient(transparent,color-mix(in srgb,var(--positive) 7%,transparent));border-radius:8px}
+[data-view=usages] .mcrow{padding-block:14px;gap:8px}
+[data-view=usages] .mcrow .ename{font-size:15px;font-weight:650}
+[data-view=usages] .mcrow .cell{padding:9px 7px;background:var(--soft);border-radius:10px;text-align:center}
+[data-view=usages] .mcrow .cell b{display:block;font-weight:650;margin-top:4px}
+@container usage (width < 620px){
+  [data-view=usages] .atwork{grid-template-columns:minmax(0,1fr);gap:10px}
+  [data-view=usages] .mcrow{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  [data-view=usages] .mcrow .ename{grid-column:1/-1;margin-bottom:4px}
+}
+@container usage (width < 395px){
+  .us-hero .ui-feature .ui-art{width:35%}
+  .us-hero .lane{font-size:11px;gap:5px;grid-template-columns:minmax(0,30%) minmax(0,1fr)}
+  .us-hero .lane>span{white-space:normal}
+  .us-head{gap:6px}.us-head strong,.us-layout .event.use b{font-size:15px}
+  .us-metrics>div{padding-inline:7px}.us-metrics b{font-size:14px}
+  .us-layout .load{grid-template-columns:minmax(0,1fr) auto auto;gap:5px}
+  .us-layout .load .lane{grid-template-columns:minmax(0,1fr);gap:4px}
+  [data-view=usages] .mcrow .cell{padding:7px 3px}
+  [data-view=usages] .mcrow .cell b{font-size:13px}
+  [data-view=usages] .mcrow .cell .k1{font-size:11px}
+}
+@container usage (width < 320px){
+  [data-view=usages] .mcrow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .us-metrics{grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}
+  .us-metrics .hint{font-size:11px}
+}
 .co-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .co-layout>*{min-width:0}.co-layout .box{container:co / inline-size}
 .co-layout .co-hero{background:radial-gradient(ellipse at 74% 42%,color-mix(in srgb,var(--action) 8%,transparent),transparent 58%),var(--surface)}
