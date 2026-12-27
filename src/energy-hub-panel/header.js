@@ -59,7 +59,7 @@ export const ehAlertsTab = (d) => ehTabs(d).some(([key]) => key === 'losses') ? 
 const ehTenseEnd = (p, home) => {
   const e = home.ecowatt;
   if (!e || (e.now || 0) < 2) return null;
-  let h = new Date(p._data.generated).getHours();
+  let h = Math.floor(p._minute(Date.parse(p._data.generated)/1000)/60);
   while (h < 24 && (e.hours[h] || 0) >= 2) h += 1;
   return h;
 };
@@ -145,7 +145,7 @@ export const ehSceneModel = (p, state) => {
     tab: p._tab,
     levels: d.batteries.items.map((b) => b.soc),
     kinds: (d.consumers || []).map((c) => (['climate', 'heating'].includes(c.kind) ? 'heat_pump' : c.kind)),
-    meters: (d.home?.meters || []).map((x) => x.kind),
+    meters: (d.home?.meters || d.household?.meters || []).map((x) => x.kind),
     shading: Array.isArray(d.trends.shading) && d.trends.shading.length > 0,
     soiling: (d.trends.soiling?.loss || 0) >= 0.03,
     ...ehHouseholdScene(d, now, { share: (v) => p._pct(v), time: (at) => ehEsc(p._time(Date.parse(at) / 1000)) }),

@@ -463,15 +463,16 @@ test('the CSV opens in the spreadsheet of the language', () => {
 test('Planner: the levels of price, the best moments, the surplus shared', () => {
   let html = render(panel('home'), 'planner');
   clean(html, 'planner');
-  for (const text of ['cheap', 'normal', 'tense grid', 'Washing machine', 'less']) assert.ok(html.includes(text), text);
+  for (const text of ['Off-peak hours', 'Peak hours', 'tense grid', 'Washing machine', 'less']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Surplus shared/);
   html = render(panel('home', (d) => {
+    d.planner.source = 'prices';
     d.planner.sharing = { kw: 0.4, devices: [{ name: 'Heater', kw: 1.8, state: 'waiting' }, { name: '<b>Pump', kw: 0.7, state: 'running' }, { name: 'Gone', kw: 1, state: 'missing' }] };
     d.planner.slots.forEach((s, i) => { s[2] = i > 40 ? 0.5 : 0; });
     d.planner.tomorrow = { pv_kwh: 21.4, surplus_kwh: 12 };
     d.home.tariff.tomorrow = { color: 'red', price: 0.73 };
   }), 'planner');
-  for (const text of ['waits for 1.4 kW more', '&lt;b&gt;Pump', 'entity not found', 'solar surplus', 'of sun expected', 'A day at the high price']) assert.ok(html.includes(text), text);
+  for (const text of ['cheap', 'normal', 'waits for 1.4 kW more', '&lt;b&gt;Pump', 'entity not found', 'solar surplus', 'of sun expected', 'A day at the high price']) assert.ok(html.includes(text), text);
   // Without a price there is no tab
   assert.ok(!tabsOf(panel('home', (d) => { d.planner.slots = []; })._data).includes('planner'));
   for (const which of ['home', 'solar']) for (const lang of Object.keys(E.EH_I18N)) clean(render(panel(which, undefined, lang), 'planner'), `${lang} ${which}`);
@@ -652,11 +653,11 @@ test('Alerts: which heating drifts', () => {
 test('a meter the supplier reads shows its last reading, not an empty day and index', () => {
   const water = (d) => d.home.meters.find((m) => m.kind === 'water');
   const late = (d) => Object.assign(water(d), { today: null, index: null, last: ['2026-06-11', 0.3] });
-  const box = (html) => html.split('<section class="box">').find((s) => s.includes('>Water</h3>'));
+  const box = (html) => html.split('<section class="box instrument mc-water">')[1].split('</section>')[0];
   const shown = box(render(panel('home', late), 'meters'));
-  assert.match(shown, /Read on Jun 11<\/div><b>0\.30 m³/);
+  assert.match(shown, /Read on Jun 11<\/div><b>300 L/);
   assert.doesNotMatch(shown, /class="index"|>Today</);
-  assert.match(box(render(panel('home'), 'meters')), /class="index".*>Today</);
+  assert.match(box(render(panel('home'), 'meters')), /class="index".*>Today</s);
   const indexed = (d) => Object.assign(late(d), { index: 412.5 });
   const both = box(render(panel('home', indexed), 'meters'));
   assert.match(both, /class="index"/);
@@ -772,7 +773,7 @@ test('a bar of the year opens its month, a day tells its figures, a day over the
   p._stats.back.month = 0;
   E.ehPickBar(p, Date.parse('2026-12-12T00:00Z') / 864e5);
   const html = render(p, 'meters');
-  assert.match(html, /class="readout"><b>Saturday, December 12, 2026<\/b><strong>600 L<\/strong><strong>€1\.40/);
+  assert.match(html, /class="readout" role="status"><b>Saturday, December 12, 2026<\/b><strong>600 L<\/strong><strong>€1\.40/);
   assert.match(html, /High use above 450 L/);
   assert.match(html, /fill="#E24B4A"/);
   assert.match(html, /Expected this year<\/span><b>130 m³ · €520/);
@@ -842,7 +843,7 @@ test('the synchronisation: its hours, a button, what went wrong', async () => {
     const show = () => { const html = render(p, 'meters'); clean(html, lang); assert.doesNotMatch(html, />st\.\w+/); return html; };
     await E.ehLoadStats(p);
     // A user kept from the entities sees neither the hours nor the button.
-    assert.doesNotMatch(show(), /data-stat-sync/);
+    assert.doesNotMatch(show(), /<button\b[^>]*\bdata-stat-sync=/);
     say();
     assert.match(show(), /data-stat-sync="button\.sync" title="[^"]+">/);
     await E.ehSyncMeter(p, button);

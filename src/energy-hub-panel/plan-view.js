@@ -1,67 +1,219 @@
 // ── Ahead: the hours to come, and what if ──
 // Planner: the price of the hours ahead, the best moment of each machine, tomorrow and the surplus shared. Simulator
 // (Budget, or Finances with panels): panels, a battery or another contract replayed by the server over a year.
-import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_SCARCE, EH_TEAL, ehEsc, ehInk, ehTicks } from "./colours-helpers.js";
+import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_SCARCE, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehInk, ehTint } from "./colours-helpers.js";
+import { ehHousehold } from "./home-view.js";
+import { ehSpan } from "./machines-view.js";
+import { ehDisplayName, ehIllustration } from "./usages-view.js";
 import { rcOn } from "./in-place-redraw.js";
 
-const EH_LEVEL = { cheap: EH_TEAL, normal: '#A8A59B', dear: '#B5482F' };
+const EH_LEVEL = { cheap: 'var(--pl-low)', normal: 'var(--pl-normal)', dear: EH_RED };
 const EH_SUN = '#F2B632';
-const EH_HOUR = 3600000;
-
-const ehClock = (p, iso) => p._time(Date.parse(iso) / 1000);
-/** "Tonight 22:00", "tomorrow 11:00": the day is said when it is not today. */
-const ehWhen = (p, iso) => {
-  const at = new Date(iso);
-  const now = new Date(p._data.generated);
-  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / (24 * EH_HOUR));
-  if (!days && at - now < 45 * 60000) return p._t('pl.now');
-  return p._t(days ? 'pl.tomorrow_at' : 'pl.today_at', { v: ehClock(p, iso) });
+const EH_HALF_HOUR = 1800000;
+const EH_PLAN_BADGES = {
+  washing: [EH_BLUE, 'washing-machine'], dryer: [EH_VIOLET, 'tumble-dryer'],
+  dishwasher: [EH_TEAL, 'dishwasher'], ev_charger: ['var(--sun)', 'ev-station'],
+  water_heater: ['var(--sun)', 'water-boiler'],
 };
-const ehMachineName = (p, m) => m.name || p._t(`us.kind.${m.kind}`);
+
+export const ehClock = (p, iso) => p._time(Date.parse(iso) / 1000);
+const ehPlanDay = (p, at) => {
+  const zone = p._hass?.config?.time_zone;
+  if (!p._planDayFmt || p._planZone !== zone) {
+    p._planZone = zone;
+    p._planDayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: zone });
+  }
+  return p._planDayFmt.format(new Date(at));
+};
+const ehPlanClock = (p, ms) => p._time(ms / 1000).replace(/ h 00$/, ' h');
+const ehWhen = (p, iso) => {
+  const tomorrow = ehPlanDay(p, iso) !== ehPlanDay(p, p._data.generated);
+  return p._t(tomorrow ? 'pl.tomorrow_at' : 'pl.today_at', { v: ehPlanClock(p, Date.parse(iso)) });
+};
+const ehMachineName = (p, m) => m.name ? ehDisplayName(p, m.name) : p._t(`us.kind.${m.kind}`);
+const ehPlanPrice = (p, price) => p._data.currency === 'EUR' ? `${p._num(price * 100, 2)} c€/kWh` : `${p._eur(price, 4)}/kWh`;
+
+/** Use the tariff transition, not the first cheap forecast slot: a window may already be open. */
+const ehPlanHero = (p, plan) => {
+  const fr = p._lang === 'fr';
+  const tariff = ehHousehold(p)?.tariff;
+  const bands = tariff?.bands || [];
+  const off = bands.filter(b => b.off);
+  const peak = bands.filter(b => !b.off);
+  const fixed = a => a.length && a[0].price != null && a.every(b => b.price === a[0].price);
+  const simple = plan.source === 'contract' && fixed(peak) && fixed(off) &&
+    (off.length === 1 || (off.length === 2 && off[0].start === 0 && off[1].end === 1440));
+  const now = Date.parse(p._data.generated);
+  let title, hours, caption, rates = '';
+  if (simple) {
+    title = p._t('hv.offpeak');
+    const time = minute => p._hm(minute % 1440).replace(/ h 00$/, ' h');
+    hours = `${time(off.at(-1).start)} – ${time(off[0].end)}`;
+    const next = tariff.off ? tariff.next : tariff.next_off;
+    const minutes = Math.ceil((Date.parse(next?.at) - now) / 60000);
+    const remaining = minutes > 0 ? ehSpan(p, minutes) : '';
+    caption = tariff.off ? (fr ? 'En cours' : p._t('pl.now')) : '';
+    if (remaining) {
+      if (fr) {
+        const day = ehPlanDay(p, next.at) !== ehPlanDay(p, now) ? 'Demain' : p._minute(Date.parse(next.at) / 1000) >= 1080 ? 'Ce soir' : 'Aujourd’hui';
+        caption = tariff.off ? `En cours · encore ${remaining}` : `${day} · dans ${remaining}`;
+      } else caption = p._t(tariff.off ? 'hv.peak_in' : 'hv.offpeak_in', { v: remaining });
+    }
+    const rate = (key, price) => `<div><span class="hint">${ehEsc(p._t(key))}</span><b>${ehEsc(ehPlanPrice(p, price))}</b></div>`;
+    rates = `<div class="pl-rates">${rate('hv.offpeak', off[0].price)}${rate('hv.peak', peak[0].price)}</div>`;
+  } else {
+    // Keep missing half hours out of the cheapest contiguous window.
+    const pick = plan.slots.reduce((a, s, i) => s[1] < plan.slots[a][1] ? i : a, 0);
+    const [stamp, price] = plan.slots[pick];
+    let end = pick;
+    while (plan.slots[end + 1]?.[1] === price && Date.parse(plan.slots[end + 1][0]) - Date.parse(plan.slots[end][0]) === EH_HALF_HOUR) end++;
+    const until = Date.parse(plan.slots[end][0]) + EH_HALF_HOUR;
+    const flat = plan.slots.every(s => s[1] === price);
+    title = p._t(flat ? 'role.tariff_price' : 'nw.cheap');
+    hours = flat ? ehPlanPrice(p, price) : `${ehPlanClock(p, Date.parse(stamp))} – ${ehPlanClock(p, until)}`;
+    caption = flat ? p._t('pl.ahead') : `${p._t(ehPlanDay(p, now) === ehPlanDay(p, stamp) ? 'periods.today' : 'hv.tomorrow')} · ${ehPlanPrice(p, price)}`;
+  }
+  return `<section class="box pl-hero"><div class="ui-feature"><div>
+    <h3><span class="pa sm" style="${ehTint('var(--positive)')}">${ehIcon('timer-sand', 15)}</span>${ehEsc(title)}</h3>
+    <strong>${ehEsc(hours)}</strong><div class="hint">${ehEsc(caption)}</div>
+    </div>${ehIllustration(p, 'planner')}</div>${rates}</section>`;
+};
 
 const ehHoursAhead = (p, plan) => {
   const slots = plan.slots;
-  const narrow = p._isNarrow();
-  const W = narrow ? 360 : 680;
-  const x0 = 38;
-  const w = (W - 4 - x0) / slots.length;
-  const top = Math.max(...slots.map((s) => s[1]), 0.01) * 1.05;
+  const fr = p._lang === 'fr';
+  const now = Date.parse(p._data.generated);
+  // Match planning.slot_start: the first minute still belongs to the opening slot.
+  const first = Math.min(Date.parse(slots[0][0]), Math.ceil(Math.floor(now / 60000) / 30) * EH_HALF_HOUR);
+  const times = slots.map(s => Date.parse(s[0]));
+  const count = Math.max(48, 1 + Math.round((times.at(-1) - first) / EH_HALF_HOUR));
+  const width = count * 10;
+  const prices = slots.map(s => s[1]);
+  const top = Math.max(...prices, 0), bottom = Math.min(...prices, 0);
   const most = Math.max(...slots.map((s) => s[2]), 0);
-  // The surplus stands above the prices, on a scale of its own.
   const sunny = most > 0.02;
-  const base = sunny ? 172 : 132;
-  const Y = (v) => base - (Math.max(v, 0) / top) * 116;
+  const base = sunny ? 150 : 112;
+  const Y = v => base - (v - bottom) / (top - bottom || 1) * 104;
   const tense = slots.some((s) => s[3]);
-  let o = ehTicks(top * 100).filter((v) => v > 0 && v <= top * 100).map((v) => `<path d="M${x0} ${Y(v / 100).toFixed(1)}H${W - 4}" stroke="var(--divider-color)" stroke-width=".5"/><text class="svgt" x="${x0 - 5}" y="${(Y(v / 100) + 3).toFixed(1)}" text-anchor="end">${ehEsc(p._num(v, v % 1 ? 1 : 0))}</text>`).join('');
-  slots.forEach(([at, price, sun, hard], i) => {
-    const x = x0 + i * w;
-    const minute = new Date(at).getMinutes();
-    const words = [`${ehClock(p, at)}`, `${p._eur(price, 4)}/kWh`, sun > 0.02 ? `${p._t('pl.surplus')} ${p._num(sun * 2, 1)} kW` : '', hard ? p._t('pl.tense') : ''].filter(Boolean).join(' · ');
-    o += `<g><title>${ehEsc(words)}</title><rect x="${(x + 0.5).toFixed(1)}" y="${Y(price).toFixed(1)}" width="${Math.max(w - 1, 1).toFixed(1)}" height="${(base - Y(price)).toFixed(1)}" rx="1.5" fill="${EH_LEVEL[plan.levels[i]] || EH_LEVEL.normal}"/>`;
-    if (sunny && sun > 0.02) o += `<rect x="${(x + 0.5).toFixed(1)}" y="${(48 - (sun / most) * 42).toFixed(1)}" width="${Math.max(w - 1, 1).toFixed(1)}" height="${((sun / most) * 42).toFixed(1)}" rx="1.5" fill="${EH_SUN}"/>`;
-    if (tense) o += `<rect x="${(x + 0.5).toFixed(1)}" y="${base + 5}" width="${Math.max(w - 1, 1).toFixed(1)}" height="5" rx="2" fill="${hard ? EH_RED : `color-mix(in srgb, ${EH_TEAL} 25%, var(--card-background-color))`}"/>`;
-    o += '</g>';
-    const hour = new Date(at).getHours();
-    if (!minute && hour % (narrow ? 6 : 3) === 0) o += `<text class="svgt" x="${x.toFixed(1)}" y="${base + 22}" text-anchor="middle">${ehEsc(ehClock(p, at))}</text>`;
-  });
+  const contract = plan.source === 'contract' && plan.levels.includes('cheap');
+  const level = key => p._t(contract && key !== 'dear' ? (key === 'cheap' ? 'hv.offpeak' : 'hv.peak') : `pl.level.${key}`);
+  const saved = times.indexOf(p._planTime);
+  const initial = saved >= 0 ? saved : Math.max(0, plan.levels.indexOf('cheap'));
+  const labels = slots.map(([at, price, sun, hard]) => [
+    `${ehWhen(p, at)} – ${ehPlanClock(p, Date.parse(at) + EH_HALF_HOUR)}`, ehPlanPrice(p, price),
+    sun > 0.02 && `${p._t('pl.surplus')} ${p._num(sun * 2, 1)} kW`, hard && p._t('pl.tense'),
+  ].filter(Boolean).join(' · '));
+  const bars = slots.map(([, price, sun, hard], i) => {
+    const x = (times[i] - first) / EH_HALF_HOUR * 10;
+    const h = Math.max(2, Math.abs(Y(price) - Y(0)));
+    const y = price < 0 ? Y(0) : Y(0) - h;
+    const sunH = sunny ? sun / most * 32 : 0;
+    return `<g transform="translate(${x} 0)" data-at="${times[i]}" data-read="${ehEsc(labels[i])}" class="${i === initial ? 'picked' : ''}">
+      <rect class="pl-bar" x="1" y="${y.toFixed(2)}" width="8" height="${h.toFixed(2)}" rx="2" fill="${EH_LEVEL[plan.levels[i]] || EH_LEVEL.normal}"/>
+      ${sunH && sun > 0.02 ? `<rect x="1" y="${(36 - sunH).toFixed(2)}" width="8" height="${sunH.toFixed(2)}" rx="2" fill="${EH_SUN}"/>` : ''}
+      ${hard ? `<rect x="1" y="${base + 4}" width="8" height="5" rx="2" fill="${EH_RED}"/>` : ''}</g>`;
+  }).join('');
+  const ticks = [];
+  for (let i = 0; i < count; i++) {
+    const at = first + i * EH_HALF_HOUR;
+    if (p._minute(at / 1000) % 240 === 0) ticks.push(`<span style="left:${Math.min(95, Math.max(5, i / count * 100))}%">${ehEsc(ehPlanClock(p, at))}</span>`);
+  }
   const chip = (colour, text) => `<span class="chip"><span class="sw" style="background:${colour}"></span>${ehEsc(text)}</span>`;
   const used = new Set(plan.levels);
-  const legend = [...Object.keys(EH_LEVEL).filter((k) => used.has(k)).map((k) => chip(EH_LEVEL[k], p._t(`pl.level.${k}`))), sunny ? chip(EH_SUN, p._t('pl.surplus')) : '', tense ? chip(EH_RED, p._t('pl.tense')) : ''].join('');
-  return p._box(p._t('pl.ahead'), p._t('pl.cents', { c: p._data.currency === 'EUR' ? 'c€' : p._data.currency }), `<div class="legend">${legend}</div><svg class="curve${narrow ? ' narrow' : ''}" viewBox="0 0 ${W} ${base + 27}" role="img" aria-label="${ehEsc(p._t('pl.ahead'))}">${o}</svg>`);
+  const legend = [...Object.keys(EH_LEVEL).filter(k => used.has(k)).map(k => chip(EH_LEVEL[k], level(k))), sunny ? chip(EH_SUN, p._t('pl.surplus')) : '', tense ? chip(EH_RED, p._t('pl.tense')) : ''].join('');
+  const title = fr ? 'Les prochaines 24 h' : p._t('pl.ahead');
+  const units = p._data.currency === 'EUR' ? 'c€/kWh' : `${p._data.currency || ''}/kWh`;
+  const graph = `<svg class="pl-chart${sunny ? ' sunny' : ''}" viewBox="0 0 ${width} ${base + (tense ? 11 : 2)}" preserveAspectRatio="none"
+    role="slider" tabindex="0" aria-label="${ehEsc(title)}" aria-valuemin="0" aria-valuemax="${slots.length - 1}" aria-valuenow="${initial}" aria-valuetext="${ehEsc(labels[initial])}">
+    <path d="M0 ${Y(0)}H${width}" stroke="var(--edge)"/>${bars}</svg>`;
+  return p._box(title, units, `${graph}<div class="pl-axis">${ticks.join('')}</div><div class="legend">${legend}</div><output class="pl-read">${ehEsc(labels[initial])}</output>`);
+};
+
+const ehBindPlanChart = (p, graph) => {
+  const bars = [...graph.querySelectorAll('[data-at]')];
+  const centers = bars.map(bar => bar.transform.baseVal.getItem(0).matrix.e + 5);
+  const output = graph.parentElement.querySelector('.pl-read');
+  const last = bars.length - 1;
+  let index = Number(graph.getAttribute('aria-valuenow'));
+  const show = i => {
+    bars[index].classList.remove('picked');
+    index = Math.min(last, Math.max(0, i));
+    const bar = bars[index];
+    bar.classList.add('picked');
+    p._planTime = Number(bar.dataset.at);
+    output.textContent = bar.dataset.read;
+    graph.setAttribute('aria-valuenow', index);
+    graph.setAttribute('aria-valuetext', bar.dataset.read);
+  };
+  const pick = e => {
+    const box = graph.getBoundingClientRect();
+    const x = (e.clientX - box.left) * graph.viewBox.baseVal.width / box.width;
+    const next = centers.reduce((best, at, i) => Math.abs(at - x) < Math.abs(centers[best] - x) ? i : best, 0);
+    if (next !== index) show(next);
+  };
+  let start;
+  rcOn(graph, 'pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    start = index;
+    graph.setPointerCapture(e.pointerId);
+    p._chartPointer = e.pointerId;
+    pick(e);
+  });
+  rcOn(graph, 'pointermove', e => {
+    if (e.pointerType === 'mouse' || graph.hasPointerCapture(e.pointerId)) pick(e);
+  });
+  rcOn(graph, 'pointercancel', e => { if (p._chartPointer === e.pointerId) show(start); });
+  rcOn(graph, 'lostpointercapture', e => {
+    if (p._chartPointer !== e.pointerId) return;
+    p._chartPointer = null;
+    if (p._renderLater) p._deferRender();
+  });
+  rcOn(graph, 'keydown', e => {
+    const i = { Home: 0, End: last, ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, ArrowDown: index - 1 }[e.key];
+    if (Number.isInteger(i)) { e.preventDefault(); show(i); }
+  });
 };
 
 const ehBestMoments = (p, plan) => {
+  const machines = plan.machines.filter(m => m.best?.start);
+  if (!machines.length) return '';
+  const fr = p._lang === 'fr';
+  const common = machines.every(m => m.best.start === machines[0].best.start);
   const start = Date.parse(plan.slots[0][0]);
-  const span = Date.parse(plan.slots[plan.slots.length - 1][0]) + EH_HOUR / 2 - start;
-  const rows = plan.machines.filter((m) => m.best.start).map((m) => {
-    const from = (Date.parse(m.best.start) - start) / span;
-    const width = (m.minutes * 60000) / span;
-    const colour = m.best.solar_kwh >= m.kwh / 2 ? EH_SUN : EH_TEAL;
-    const used = `${m.minutes < 90 ? `${m.minutes} min` : `${p._num(m.minutes / 60, 1)} h`} · ${p._kwh(m.kwh)}`;
-    return `<div class="best"><div><div class="a1">${ehEsc(ehMachineName(p, m))}</div><div class="t3">${ehEsc(used)}</div></div><div class="track"><i style="left:${(from * 100).toFixed(1)}%;width:${Math.max(width * 100, 1.5).toFixed(1)}%;background:${colour}"></i></div><b>${ehEsc(ehWhen(p, m.best.start))}</b><div class="num"><b>${ehEsc(p._eur(m.best.cost))}</b>${m.best.saving >= 0.01 ? `<div class="t3" style="color:${ehInk(EH_OK)}">${ehEsc(p._t('pl.less', { v: p._eur(m.best.saving) }))}</div>` : ''}</div></div>`;
+  const span = Date.parse(plan.slots.at(-1)[0]) + EH_HALF_HOUR - start;
+  const title = fr ? 'Départs conseillés' : p._t('pl.best');
+  const sharedStart = machines[0].best.start;
+  const when = fr && ehPlanDay(p, sharedStart) === ehPlanDay(p, p._data.generated)
+    ? `Dès ${ehPlanClock(p, Date.parse(sharedStart))}` : ehWhen(p, sharedStart);
+  const badge = common ? `<span class="pl-badge">${ehEsc(when)}</span>` : '';
+  const rows = machines.map((m, i) => {
+    const b = m.best;
+    const [colour, icon] = EH_PLAN_BADGES[m.kind] || [EH_BLUE, 'power-plug-outline'];
+    const key = `pl-${m.kind}-${i}`;
+    const used = `${ehSpan(p, m.minutes)} · ${p._kwh(m.kwh)}`;
+    const saving = b.saving >= .01 ? `<span class="pl-save">${ehEsc(fr ? `−${p._eur(b.saving)}` : p._t('pl.less', { v: p._eur(b.saving) }))}</span>` : '';
+    const from = (Date.parse(b.start) - start) / span * 100;
+    const width = m.minutes * 60000 / span * 100;
+    const track = `<div class="track" aria-hidden="true"><i style="left:${from}%;width:${width}%;background:${b.solar_kwh >= m.kwh / 2 ? EH_SUN : 'var(--pl-low)'}"></i></div>`;
+    const period = b.end ? `${ehWhen(p, b.start)} → ${ehWhen(p, b.end)}` : ehWhen(p, b.start);
+    // The first complete window may start later if the supplier left gaps.
+    const first = span === plan.slots.length * EH_HALF_HOUR ? ` · ${ehWhen(p, plan.slots[0][0])}` : '';
+    const compare = b.cost_now != null ? `<div class="split"><span>${ehEsc(fr ? `Premier départ possible${first}` : p._t('pl.now'))}</span><b>${ehEsc(p._eur(b.cost_now))}</b></div>` : '';
+    const solar = b.solar_kwh > 0 ? `<div class="split"><span>${ehEsc(p._t('pl.surplus'))}</span><b>${ehEsc(p._kwh(b.solar_kwh))}</b></div>` : '';
+    const warning = b.tense ? `<span class="pl-warning">${ehEsc(p._t('pl.tense'))}</span>` : '';
+    return `<details data-ui-open="${ehEsc(key)}"${p._uiOpen?.has(key) ? ' open' : ''}>
+      <summary><span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 19)}</span>
+      <span class="pl-name"><b>${ehEsc(ehMachineName(p, m))}</b><span class="hint">${ehEsc(used)}</span>${common ? '' : `<span class="pl-time">${ehEsc(ehWhen(p, b.start))}</span>`}${warning}</span>
+      <span class="pl-cost"><b>${ehEsc(p._eur(b.cost))}</b>${saving}</span>${ehIcon('chevron-right', 16)}</summary>
+      <div class="pl-more"><b>${ehEsc(period)}</b>${track}${compare}${solar}</div></details>`;
   }).join('');
-  const guessed = plan.machines.some((m) => !m.name) ? `<div class="hint">${ehEsc(p._t('pl.usual'))}</div>` : '';
-  return rows ? p._box(p._t('pl.best'), p._t('pl.than_now'), `${rows}${guessed}`) : '';
+  const guessed = machines.some(m => !m.name) ? `<div class="hint">${ehEsc(p._t('pl.usual'))}</div>` : '';
+  const best = machines.reduce((a, m) => m.best.saving > a.best.saving ? m : a);
+  const saving = p._eur(best.best.saving);
+  const tip = best.best.saving >= .01 ? `<div class="pl-tip">${ehIcon('trending-down', 19)}<span>${ehEsc(fr ? 'Meilleure économie estimée' : p._t('pl.best'))} · <b>${ehEsc(ehMachineName(p, best))}</b></span><b>${ehEsc(fr ? saving : p._t('pl.less', { v: saving }))}</b></div>` : '';
+  const note = fr ? 'Coût estimé par cycle et économie par rapport au premier départ possible.' : p._t('pl.than_now');
+  return `<section class="box pl-best"><div class="hd"><h3>${ehEsc(title)}</h3>${badge}</div>
+    <div class="hint">${ehEsc(note)}</div><div class="pl-list">${rows}</div>${guessed}${tip}</section>`;
 };
 
 const ehTomorrow = (p, plan) => {
@@ -89,7 +241,9 @@ export const ehPlanner = (p) => {
   const plan = p._data.planner;
   if (!plan.slots.length) return p._box(p._t('pl.ahead'), '', `<div class="hint">${ehEsc(p._t('hv.no_tariff'))}</div>${p._snip('energy_hub:\n  tariff:\n    contract: hphc\n    kva: 6\n    offpeak: "22:00-06:00"\n')}`);
   const pair = [ehTomorrow(p, plan), ehSharing(p, plan)].filter(Boolean);
-  return `${ehHoursAhead(p, plan)}${ehBestMoments(p, plan)}${pair.length > 1 ? `<div class="grid2">${pair.join('')}</div>` : pair.join('')}`;
+  const best = ehBestMoments(p, plan);
+  const left = `<div class="ui-side">${ehPlanHero(p, plan)}${ehHoursAhead(p, plan)}</div>`;
+  return `${best ? `<div class="pl-layout">${left}${best}</div>` : left}${pair.length > 1 ? `<div class="grid2">${pair.join('')}</div>` : pair.join('')}`;
 };
 
 // ---------- Simulator
@@ -156,6 +310,8 @@ export const ehSimulator = (p) => {
 export const ehSimTab = (p, view) => `<button class="${view === 'simulator' ? 'on' : ''}" data-budget="simulator">${ehEsc(p._t('si.title'))}</button>`;
 
 export const ehBindPlan = (p, root) => {
+  const graph = root.querySelector('.pl-chart');
+  if (graph) ehBindPlanChart(p, graph);
   if (root.querySelector('[data-budget="simulator"].on') && !p._sim?.asked) ehLoadSimulation(p);
   for (const el of root.querySelectorAll('[data-sim]')) {
     const key = el.dataset.sim;
