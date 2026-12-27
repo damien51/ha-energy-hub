@@ -1,8 +1,10 @@
 // ── Statistics of the water and the gas ──
 // The weeks, months and years of a meter, back to the first day known, with what they are compared to; then its
 // averages, its records and its changes. Drawn from the days asked when the Meters tab opens (`energy_hub/meter_days`).
-import { EH_AMBER, EH_BLUE, EH_RED, EH_VIOLET, ehEsc, ehInk, ehTicks } from "./colours-helpers.js";
+import { EH_AMBER, EH_BLUE, EH_RED, EH_VIOLET, ehEsc, ehInk, ehTicks, ehIcon } from "./colours-helpers.js";
 import { ehSigned, ehVolume } from "./energies-view.js";
+import { ehHousehold } from "./home-view.js";
+import { ehMeasure } from "./usages-view.js";
 
 const EH_MS_DAY = 864e5;
 const EH_SPANS = ['week', 'month', 'year'];
@@ -13,16 +15,16 @@ const EH_RECORD_DAYS = 14;
 const ehEnough = (known, count) => known >= count - (count < 5 ? 0 : Math.max(1, count * (1 - EH_KNOWN)));
 
 // Days are counted since 1970, so that a change of hour never moves one.
-const ehDayOf = (iso) => Math.round(Date.parse(`${iso}T00:00Z`) / EH_MS_DAY);
-const ehDayAt = (y, m, d) => Math.round(Date.UTC(y, m, d) / EH_MS_DAY);
-const ehParts = (n) => {
+export const ehDayOf = (iso) => Math.round(Date.parse(`${iso}T00:00Z`) / EH_MS_DAY);
+export const ehDayAt = (y, m, d) => Math.round(Date.UTC(y, m, d) / EH_MS_DAY);
+export const ehParts = (n) => {
   const at = new Date(n * EH_MS_DAY);
   return [at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()];
 };
 const ehWeekday = (n) => (((n + 3) % 7) + 7) % 7;
-const ehSpell = (p, n, opts) => new Date(n * EH_MS_DAY).toLocaleDateString(p._locale, { timeZone: 'UTC', ...opts });
-const ehRange = (from, to) => Array.from({ length: Math.max(to - from + 1, 0) }, (_, i) => from + i);
-const ehSum = (values) => values.reduce((a, v) => a + v, 0);
+export const ehSpell = (p, n, opts) => new Date(n * EH_MS_DAY).toLocaleDateString(p._locale, { timeZone: 'UTC', ...opts });
+export const ehRange = (from, to) => Array.from({ length: Math.max(to - from + 1, 0) }, (_, i) => from + i);
+export const ehSum = (values) => values.reduce((a, v) => a + v, 0);
 const ehMean = (values) => (values.length ? ehSum(values) / values.length : null);
 
 /** A meter's days: what was used and paid on day `n`, the last day read and the last one that is over. */
@@ -57,22 +59,28 @@ const ehChange = (s, days, before) => {
   return past ? ehSum(pairs.map(([n]) => s.used(n))) / past - 1 : null;
 };
 
-const ehTotal = (s, days, of) => {
+export const ehTotal = (s, days, of) => {
   const known = s.known(days);
   const values = known.map(of).filter((v) => v != null);
   return values.length && values.length >= EH_KNOWN * known.length ? ehSum(values) : null;
 };
 
-/** One week, month or year, `back` periods before the one of the last reading: its days, its bars, its comparison. */
-export const ehStatPeriod = (s, span, back) => {
-  const [y, m] = ehParts(s.last);
+export const ehCalendarWindow = (last, span, back) => {
+  const [y, m] = ehParts(last);
   let from;
   let to;
   if (span === 'week') {
-    from = s.last - ehWeekday(s.last) - 7 * back;
+    from = last - ehWeekday(last) - 7 * back;
     to = from + 6;
   } else if (span === 'month') [from, to] = [ehDayAt(y, m - back, 1), ehDayAt(y, m - back + 1, 0)];
   else [from, to] = [ehDayAt(y - back, 0, 1), ehDayAt(y - back, 11, 31)];
+  return {from,to,span,back};
+};
+
+/** One week, month or year, `back` periods before the one of the last reading: its days, its bars, its comparison. */
+export const ehStatPeriod = (s, span, back) => {
+  const {from,to} = ehCalendarWindow(s.last,span,back);
+  const [y] = ehParts(s.last);
   const days = ehRange(from, to);
   // A month is compared with the one of a year before, or else with the month before.
   const ways = { week: [['week', (n) => n - 7]], month: [['year', ehYearBefore], ['month', ehMonthBefore]], year: [['year', ehYearBefore]] }[span];
@@ -130,46 +138,59 @@ export const ehMeterStats = (s) => {
   };
 };
 
-const ehStatState = (p) => (p._stats ??= { span: 'week', back: { week: 0, month: 0, year: 0 }, eur: false, kind: null, day: null, answer: null, error: null, key: null });
+const ehMeterSelection = () => ({ span: 'week', back: { week: 0, month: 0, year: 0 }, eur: false, day: null });
+const ehStatState = (p) => (p._stats ??= { ...ehMeterSelection(), kind: null, answer: null, error: null, key: null });
+// Data and sync are shared, but navigating gas should not move the water history.
+const ehSelectionFor = (p, kind) => {
+  const st = ehStatState(p);
+  if (!kind || kind === (st.kind || st.answer?.kinds[0]?.kind)) return st;
+  st.views ??= new Map();
+  if (!st.views.has(kind)) st.views.set(kind, ehMeterSelection());
+  return st.views.get(kind);
+};
 
-const ehStatChart = (p, s, w, st) => {
-  const narrow = p._isNarrow();
-  const W = narrow ? 360 : 720;
-  const [x0, H] = [36, 170];
+export const ehStatChart = (p, s, w, st) => {
+  const narrow = p._isNarrow() || (p.clientWidth && p.clientWidth < 1040);
+  const W = narrow ? 360 : 480;
+  const [x0, H] = [34, narrow ? 125 : 138];
   const money = st.eur && s.eur != null;
   const [now, past] = money ? ['eur', 'pastEur'] : ['used', 'past'];
   const highest = Math.max(...w.bars.flatMap((b) => [b[now] || 0, b[past] || 0]));
-  const limited = !money && w.back === 0 && w.span !== 'year' && s.limit != null && s.limit <= 2 * highest;
+  const electric = s.kind === 'electricity';
+  const threshold = !money && w.back === 0 && w.span !== 'year' && s.limit != null;
+  const limited = threshold && s.limit <= 2 * highest;
   // Small volumes are read in litres.
-  const litres = !money && s.unit === 'm³' && highest < 1;
+  const litres = !money && s.unit === 'm³' && (highest < 1 || (s.kind === 'water' && w.span !== 'year'));
   const top = Math.max(highest, limited ? s.limit : 0, litres ? 0.01 : 0.1) * 1.1;
   const Y = (v) => H - (v / top) * (H - 14);
   const slot = (W - x0 - 4) / w.bars.length;
   const X = (i) => x0 + slot * (i + 0.5);
   const width = Math.min(slot * 0.68, 46);
-  const amount = (v) => (money ? p._eur(v) : ehVolume(p, v, s.unit));
+  const amount = (v) => (money ? p._eur(v) : electric ? `${p._num(v,2)} kWh` : litres && v != null ? `${p._num(v*1000,0)} L` : ehVolume(p, v, s.unit));
   const name = (b) => ehSpell(p, b.at, w.span === 'year' ? { month: 'long', year: 'numeric' } : { weekday: 'long', day: 'numeric', month: 'long' });
   const factor = litres ? 1000 : 1;
   const ticks = ehTicks(top * factor).filter((v) => v <= top * factor);
   const digits = ticks[1] < 1 ? (ticks[1] < 0.1 ? 2 : 1) : 0;
   const axis = ticks.map((v) => `<path d="M${x0} ${Y(v / factor).toFixed(1)}H${W - 4}" stroke="var(--divider-color)" stroke-width=".6"/><text class="svgt" x="${x0 - 5}" y="${(Y(v / factor) + 3).toFixed(1)}" text-anchor="end">${p._num(v, digits)}</text>`).join('');
-  const colour = s.kind === 'gas' ? EH_VIOLET : EH_BLUE;
+  const colour = electric ? '#f49a20' : s.kind === 'gas' ? EH_VIOLET : EH_BLUE;
+  const gradient = `eh-daily-${s.kind}`;
+  const paint = `<defs><linearGradient id="${gradient}" x2="0" y2="1"><stop stop-color="${colour}"/><stop offset="1" stop-color="${colour}" stop-opacity=".63"/></linearGradient></defs>`;
   const shapes = w.bars.map((b, i) => {
     const x = (X(i) - width / 2).toFixed(1);
     if (b.missing) return `<rect x="${x}" y="${H - 16}" width="${width.toFixed(1)}" height="16" rx="2" fill="none" stroke="${EH_AMBER}" stroke-dasharray="3 2"><title>${ehEsc(`${name(b)} · ${p._t('st.missing')}`)}</title></rect>`;
     const v = b[now];
-    if (v == null) return '';
+    if (v == null) return w.span === 'week' ? `<text class="svgt" x="${X(i).toFixed(1)}" y="${H-5}" text-anchor="middle"><title>${ehEsc(p._t('st.missing'))}</title>–</text>` : '';
     const over = limited && v > s.limit;
     const words = [name(b), amount(v), b.partial ? p._t('st.partial') : ''].filter(Boolean).join(' · ');
     const picked = st.day === b.at;
     const height = Math.max((v / top) * (H - 14), 1.5);
-    const label = w.span === 'week' ? `<text class="svgt" x="${X(i).toFixed(1)}" y="${(H - height - 4).toFixed(1)}" text-anchor="middle">${ehEsc(money ? p._num(v, 2) : p._num(v * factor, litres ? 0 : 2))}</text>` : '';
-    return `<g class="sbar" data-stat-bar="${b.at}" tabindex="0" role="button" aria-label="${ehEsc(words)}"${w.span === 'year' ? '' : ` aria-pressed="${picked}"`}><title>${ehEsc(words)}</title><rect x="${(x0 + slot * i).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" fill="transparent"/><rect class="b" x="${x}" y="${(H - height).toFixed(1)}" width="${width.toFixed(1)}" height="${height.toFixed(1)}" rx="2" fill="${over ? EH_RED : colour}" fill-opacity="${b.partial ? 0.5 : 1}"${picked ? ' stroke="var(--primary-text-color)" stroke-width="1.5"' : ''}/>${label}</g>`;
+    const label = w.span === 'week' ? `<text class="mc-value" x="${X(i).toFixed(1)}" y="${(H - height - 5).toFixed(1)}" text-anchor="middle" fill="${over ? ehInk(EH_RED) : 'var(--ink)'}">${ehEsc(money ? p._num(v, 2) : p._num(v * factor, litres ? 0 : electric ? 1 : 2))}</text>` : '';
+    return `<g class="sbar" data-${electric ? 'mc-day' : 'stat-bar'}="${b.at}" tabindex="0" role="button" aria-label="${ehEsc(words)}"${w.span === 'year' && !electric ? '' : ` aria-pressed="${picked}"`}><title>${ehEsc(words)}</title><rect x="${(x0 + slot * i).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" fill="transparent"/><rect class="b" x="${x}" y="${(H - height).toFixed(1)}" width="${width.toFixed(1)}" height="${height.toFixed(1)}" rx="${Math.min(5,width/4)}" fill="${over ? EH_RED : `url(#${gradient})`}" fill-opacity="${b.partial ? 0.5 : 1}"${picked ? ' stroke="var(--primary-text-color)" stroke-width="1.5"' : ''}/>${label}</g>`;
   }).join('');
   const names = w.bars.map((b, i) => {
     const day = ehParts(b.at)[2];
-    if (w.span === 'month' && day !== 1 && day % 5) return '';
-    const text = w.span === 'month' ? String(day) : ehSpell(p, b.at, w.span === 'week' ? { weekday: 'short' } : { month: narrow ? 'narrow' : 'short' });
+    if (w.span === 'month' && (electric ? i % Math.ceil(w.bars.length / 7) : day !== 1 && day % 5)) return '';
+    const text = w.span === 'month' ? String(day) : ehSpell(p, b.at, w.span === 'week' ? { weekday: 'short' } : { month: 'narrow' });
     return `<text class="svgt" x="${X(i).toFixed(1)}" y="${H + 14}" text-anchor="middle">${ehEsc(text)}</text>`;
   }).join('');
   let before = '';
@@ -178,27 +199,32 @@ const ehStatChart = (p, s, w, st) => {
   const level = (v, stroke) => `<path d="M${x0} ${Y(v).toFixed(1)}H${W - 4}" stroke="${stroke}" stroke-width="1.4" stroke-dasharray="6 4" fill="none"/>`;
   const quiet = 'var(--secondary-text-color)';
   const chip = (stroke, text) => `<span class="chip"><svg width="18" height="4" aria-hidden="true"><path d="M0 2H18" stroke="${stroke}" stroke-width="2" stroke-dasharray="5 3"/></svg>${ehEsc(text)}</span>`;
-  const legend = [before ? chip(quiet, p._t(`st.ref_${w.ref}`)) : '', limited ? chip(EH_RED, p._t('st.limit', { v: ehVolume(p, s.limit, s.unit) })) : '', mean != null ? (before ? `<span class="chip">${ehEsc(p._t('st.average', { v: amount(mean) }))}</span>` : chip(quiet, p._t('st.average', { v: amount(mean) }))) : ''].join('');
-  return `<svg class="curve stat${narrow ? ' narrow' : ''}" viewBox="0 0 ${W} ${H + 20}" role="group" aria-label="${ehEsc(p._t('st.title'))}">${axis}${shapes}${before ? `<path d="${before}" fill="none" stroke="${quiet}" stroke-width="1.6" stroke-dasharray="4 4" pointer-events="none"/>` : mean != null ? level(mean, quiet) : ''}${limited ? level(s.limit, EH_RED) : ''}${names}</svg><div class="legend">${legend}</div>`;
+  const legend = [before ? chip(quiet, p._t(`st.ref_${w.ref}`)) : '', threshold ? chip(EH_RED, p._t('st.limit', { v: amount(s.limit) })) : '', mean != null ? (before ? `<span class="chip">${ehEsc(p._t('st.average', { v: amount(mean) }))}</span>` : chip(quiet, p._t('st.average', { v: amount(mean) }))) : ''].join('');
+  const reference = before ? `<path d="${before}" fill="none" stroke="${quiet}" stroke-width="1.5" stroke-dasharray="4 4"/>` : mean != null ? level(mean, quiet) : '';
+  return `<svg class="curve stat${narrow ? ' narrow' : ''}" viewBox="0 0 ${W} ${H + 20}" role="group" aria-label="${ehEsc(p._t('st.title'))}">${paint}${axis}${shapes}<g pointer-events="none">${reference}${limited ? level(s.limit, EH_RED) : ''}</g>${names}</svg><div class="legend">${legend}</div>`;
 };
 
 /** The day pressed, in words: its use, its cost and the day it is compared to. */
 const ehStatDay = (p, s, w, st) => {
   const b = w.span === 'year' ? null : w.bars.find((x) => x.at === st.day);
   if (!b) return '';
-  const past = b.past != null ? `<span class="ro">${ehEsc(p._t(`st.ref_${w.ref}`))} <strong>${ehEsc(ehVolume(p, b.past, s.unit))}</strong></span>` : '';
-  return `<div class="readout"><b>${ehEsc(ehSpell(p, b.at, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</b><strong>${ehEsc(ehVolume(p, b.used, s.unit))}</strong>${b.eur != null ? `<strong>${ehEsc(p._eur(b.eur))}</strong>` : ''}${past}</div>`;
+  const volume = v => s.kind === 'water' && s.unit === 'm³' && v != null ? `${p._num(v*1000,0)} L` : ehVolume(p,v,s.unit);
+  const was = st.eur && s.eur ? (b.pastEur == null ? null : p._eur(b.pastEur)) : (b.past == null ? null : volume(b.past));
+  const past = was != null ? `<span class="ro">${ehEsc(p._t(`st.ref_${w.ref}`))} <strong>${ehEsc(was)}</strong></span>` : '';
+  return `<div class="readout" role="status"><b>${ehEsc(ehSpell(p, b.at, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</b><strong>${ehEsc(volume(b.used))}</strong>${b.eur != null ? `<strong>${ehEsc(p._eur(b.eur))}</strong>` : ''}${past}</div>`;
 };
 
 const ehSyncTime = (p, iso) => {
   const at = new Date(iso);
-  const time = { hour: '2-digit', minute: '2-digit' };
-  return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString(p._locale, time) : at.toLocaleString(p._locale, { day: 'numeric', month: 'short', ...time });
+  const timeZone = p._hass?.config?.time_zone;
+  const time = { hour: '2-digit', minute: '2-digit', timeZone };
+  const date = d => d.toLocaleDateString('en-CA', {timeZone});
+  return date(at) === date(new Date()) ? at.toLocaleTimeString(p._locale, time) : at.toLocaleString(p._locale, { day: 'numeric', month: 'short', ...time });
 };
 
 /** When the supplier's integration last asked for the readings and will next, and a button to ask now. They are read
  *  from Home Assistant itself: a user kept from these entities does not see them. */
-const ehSync = (p, s, st) => (s.sync || []).map((m) => {
+export const ehSync = (p, s, st, part = 'all') => (s.sync || []).map((m) => {
   const state = (key) => {
     const found = p._hass?.states?.[m[key]];
     return found && found.state !== 'unavailable' ? found : null;
@@ -211,11 +237,12 @@ const ehSync = (p, s, st) => (s.sync || []).map((m) => {
   const busy = st.syncing === m.button;
   const words = [s.sync.length > 1 ? m.name : '', moment(last, 'st.last_sync'), moment(next, 'st.next_sync'), wait && !busy ? p._t('st.sync_again', { d: ehSyncTime(p, again) }) : ''].filter(Boolean).join(' · ');
   const wrong = st.syncError?.[m.button] || (['reauth', 'failed'].includes(status) ? p._t(`st.sync_${status}`) : '');
-  const press = button ? `<div class="seg gap"><button data-stat-sync="${ehEsc(m.button)}" title="${ehEsc(p._t('st.sync_hint'))}"${busy || wait || status === 'reauth' ? ' disabled' : ''}>${ehEsc(p._t(busy ? 'st.syncing' : 'st.sync'))}</button></div>` : '';
-  return `<div class="hint gap">${ehEsc(words)}</div>${wrong ? `<div class="hint" style="color:${ehInk(EH_AMBER)}" role="status">${ehEsc(wrong)}</div>` : ''}${press}`;
+  const press = button ? `<div class="seg gap"><button data-stat-sync="${ehEsc(m.button)}" title="${ehEsc(p._t('st.sync_hint'))}"${busy || wait || status === 'reauth' ? ' disabled' : ''}>${ehIcon('sync',16)}${ehEsc(p._t(busy ? 'st.syncing' : 'st.sync'))}</button></div>` : '';
+  if (part === 'button') return press;
+  return `<div class="hint gap">${ehEsc(words)}</div>${wrong ? `<div class="hint" style="color:${ehInk(EH_AMBER)}" role="status">${ehEsc(wrong)}</div>` : ''}${part === 'status' ? '' : press}`;
 }).join('');
 
-const ehStatTiles = (p, s) => {
+export const ehStatTiles = (p, s) => {
   const f = ehMeterStats(s);
   const row = (label, value) => `<div class="split"><span>${ehEsc(label)}</span><b>${ehEsc(value)}</b></div>`;
   const volume = (label, v) => (v == null ? '' : row(label, ehVolume(p, v, s.unit)));
@@ -240,25 +267,46 @@ const ehStatTiles = (p, s) => {
   return `<div class="meters">${box('st.averages', averages)}${box('st.records', records)}${box('st.changes', changes)}${box('st.year', year)}</div>`;
 };
 
-export const ehStatistics = (p) => {
-  if (!p._data.utilities?.items.length) return '';
-  const st = ehStatState(p);
-  const wrap = (body) => `<div class="stats" data-stats>${body}</div>`;
-  if (!st.answer) return wrap(p._box(p._t('st.title'), '', `<div class="hint">${ehEsc(st.error || p._t('loading'))}</div>`));
-  const { kinds, today } = st.answer;
-  if (!kinds.length) return '';
-  const chosen = kinds.find((k) => k.kind === st.kind) || kinds[0];
-  const s = ehSeries(chosen, today);
+// A retained live counter may still send zero after the last published day.
+// Only trim unpublished dates; an actual zero inside the series is a reading.
+export const ehPublishedSeries = (p, kind, today) => {
+  const last = kind.late && ehHousehold(p)?.meters?.find(m => m.kind === kind.kind)?.last?.[0];
+  const n = last ? ehDayOf(last) - ehDayOf(kind.first) + 1 : 0;
+  return ehSeries(n > 0 && n < kind.used.length && kind.used.slice(n).every(v => v == null || v === 0)
+    ? { ...kind, used: kind.used.slice(0,n), eur: kind.eur?.slice(0,n) } : kind, today);
+};
+
+export const ehMeterControls = (p,w,unit,canPrice,money,menu='') => {
+  const prefix = menu ? 'mc' : 'stat';
+  const seg = (list,on,attr,text) => `<div class="seg">${list.map(k => `<button class="${k===on?'on':''}" data-${prefix}-${attr}="${k}" aria-pressed="${k===on}">${ehEsc(text(k))}</button>`).join('')}</div>`;
+  const spans = seg(EH_SPANS,w.rolling ? null : w.span,'span',k=>p._t(`st.${k}`));
+  const units = canPrice ? seg(['used','eur'],money?'eur':'used','unit',k=>k==='eur'?ehCurrency(p):unit) : '';
+  const crossYear = ehParts(w.from)[0] !== ehParts(w.to)[0];
+  const title = w.rolling || w.span==='week'
+    ? `${ehSpell(p,w.from,{day:'numeric',month:'short',year:crossYear?'numeric':undefined})} – ${ehSpell(p,w.to,{day:'numeric',month:'short',year:'numeric'})}`
+    : ehSpell(p,w.from,w.span==='month'?{month:'long',year:'numeric'}:{year:'numeric'});
+  const step = (by,label,sign,off) => `<button data-${prefix}-step="${by}" aria-label="${ehEsc(p._t(label))}" title="${ehEsc(p._t(label))}"${off?' disabled':''}>${sign}</button>`;
+  const reset = w.back || w.rolling ? step(0,'st.now','↺',false) : '';
+  return `<div class="stools">${spans}${units}</div><div class="seg snav">${menu}${step(1,'st.older','‹',!w.older)}<b>${ehEsc(title)}</b>${step(-1,'st.newer','›',!w.back)}${reset}</div>`;
+};
+
+export const ehStatistics = (p, chosen = p._stats?.answer?.kinds[0]) => {
+  if (!chosen) return '';
+  const st = ehSelectionFor(p,chosen.kind);
+  const { today } = p._stats.answer;
+  const s = ehPublishedSeries(p, chosen, today);
   const w = ehStatPeriod(s, st.span, st.back[st.span]);
-  const seg = (list, on, attr, text) => `<div class="seg">${list.map((k) => `<button class="${k === on ? 'on' : ''}" data-stat-${attr}="${k}" aria-pressed="${k === on}">${ehEsc(text(k))}</button>`).join('')}</div>`;
-  const title = st.span === 'week' ? `${ehSpell(p, w.from, { day: 'numeric', month: 'short' })} – ${ehSpell(p, w.to, { day: 'numeric', month: 'short', year: 'numeric' })}` : ehSpell(p, w.from, st.span === 'month' ? { month: 'long', year: 'numeric' } : { year: 'numeric' });
-  const step = (by, label, sign, off) => `<button data-stat-step="${by}" aria-label="${ehEsc(p._t(label))}" title="${ehEsc(p._t(label))}"${off ? ' disabled' : ''}>${sign}</button>`;
-  const nav = `<div class="seg snav">${step(1, 'st.older', '‹', !w.older)}<b>${ehEsc(title)}</b>${step(-1, 'st.newer', '›', !w.back)}${w.back ? `<button data-stat-step="0">${ehEsc(p._t('st.now'))}</button>` : ''}</div>`;
-  const tools = `<div class="stools">${kinds.length > 1 ? seg(kinds.map((k) => k.kind), s.kind, 'kind', (k) => p._t(`hv.meter.${k}`)) : ''}${seg(EH_SPANS, st.span, 'span', (k) => p._t(`st.${k}`))}${chosen.eur ? seg(['used', 'eur'], st.eur ? 'eur' : 'used', 'unit', (k) => (k === 'eur' ? ehCurrency(p) : s.unit)) : ''}</div>`;
-  const change = w.change != null ? `<span class="t3">${ehEsc(`${ehSigned(p, w.change)} · ${p._t(`st.ref_${w.ref}`)}`)}</span>` : '';
-  const total = `<div class="alltop"><b>${ehEsc(ehVolume(p, w.used, s.unit))}</b>${w.eur != null ? `<span>${ehEsc(p._eur(w.eur))}</span>` : ''}${change}</div>`;
+  const litres = s.kind === 'water' && s.unit === 'm³' && w.span !== 'year';
+  const money = !!(st.eur && chosen.eur);
+  const tools = ehMeterControls(p,w,litres?'L':s.unit,chosen.eur,money);
+  const compare = w.span === 'week' && w.bars.some(b => b.used == null || b.partial) ? (p._lang === 'fr' ? ' · mêmes jours' : ' · same days') : '';
+  const change = !money && w.change != null ? `<span class="mc-change">${ehEsc(`${ehSigned(p,w.change)} · ${p._t(`st.ref_${w.ref}`)}${compare}`)}</span>` : '';
+  const used = litres && w.used != null ? `${p._num(w.used * 1000,0)} L` : ehVolume(p, w.used, s.unit);
+  const price = w.eur == null ? '–' : p._eur(w.eur);
+  const sum = s.late && w.span !== 'week' ? `<span>${p._lang === 'fr' ? 'Somme des relevés' : 'Sum of readings'}</span>` : '';
+  const total = `<div class="mc-total">${sum}<strong>${ehMeasure(money ? price : used)}</strong><span>${ehEsc(money ? used : w.eur != null ? price : '')}</span>${change}</div>`;
   const note = s.spread ? `<div class="hint">${ehEsc(p._t('st.spread'))}</div>` : '';
-  return wrap(`${p._box(p._t('st.title'), kinds.length > 1 ? '' : p._t(`hv.meter.${s.kind}`), `${tools}${nav}${total}${ehStatChart(p, chosen.eur ? s : { ...s, eur: null }, w, st)}${ehStatDay(p, s, w, st)}${note}${ehSync(p, s, st)}`)}${ehStatTiles(p, s)}`);
+  return `<div class="mc-history" data-history="${ehEsc(s.kind)}">${tools}${total}${ehStatChart(p, chosen.eur ? s : { ...s, eur: null }, w, st)}${ehStatDay(p, s, w, st)}${note}</div>`;
 };
 
 const ehCurrency = (p) => new Intl.NumberFormat(p._locale, { style: 'currency', currency: p._data.currency || 'EUR' }).formatToParts(0).find((x) => x.type === 'currency').value;
@@ -296,12 +344,13 @@ export const ehSyncMeter = async (p, button) => {
 };
 
 /** Opens the day or the month of a bar. */
-export const ehPickBar = (p, at) => {
-  const st = ehStatState(p);
+export const ehPickBar = (p, at, key) => {
+  const source = ehStatState(p);
+  const st = ehSelectionFor(p,key);
   if (st.span !== 'year') st.day = st.day === at ? null : at;
   else {
-    const kind = st.answer.kinds.find((k) => k.kind === st.kind) || st.answer.kinds[0];
-    const [[y, m], [ly, lm]] = [ehParts(at), ehParts(ehSeries(kind, st.answer.today).last)];
+    const kind = source.answer.kinds.find((k) => k.kind === (key || source.kind)) || source.answer.kinds[0];
+    const [[y, m], [ly, lm]] = [ehParts(at), ehParts(ehPublishedSeries(p, kind, source.answer.today).last)];
     Object.assign(st, { span: 'month', day: null, back: { ...st.back, month: (ly - y) * 12 + lm - m } });
   }
   p._render();
@@ -310,24 +359,25 @@ export const ehPickBar = (p, at) => {
 export const ehBindStats = (p, root) => {
   if (!root.querySelector('[data-stats]')) return;
   ehLoadStats(p);
-  const st = ehStatState(p);
   const on = (attr, action) => {
     for (const el of root.querySelectorAll(`[data-stat-${attr}]`)) {
       const value = el.getAttribute(`data-stat-${attr}`);
       const act = () => {
-        action(value);
+        const key = el.closest('[data-history]')?.dataset.history;
+        const st = ehSelectionFor(p,key);
+        action(value,st,key);
         // The page was drawn again: the keyboard goes back to the same control.
-        root.querySelector(`[data-stat-${attr}="${value}"]`)?.focus?.({ preventScroll: true });
+        const scope = key ? root.querySelector(`[data-history="${key}"]`) : root;
+        (scope?.querySelector(`[data-stat-${attr}="${value}"]`) || scope?.querySelector('[data-stat-span].on'))?.focus?.({ preventScroll: true });
       };
       el.addEventListener('click', act);
       if (attr === 'bar') el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
     }
   };
-  const set = (what) => { Object.assign(st, what); p._render(); };
-  on('kind', (kind) => set({ kind, day: null, back: { week: 0, month: 0, year: 0 } }));
-  on('span', (span) => set({ span, day: null }));
-  on('unit', (unit) => set({ eur: unit === 'eur' }));
-  on('step', (by) => set({ day: null, back: { ...st.back, [st.span]: Number(by) ? Math.max(st.back[st.span] + Number(by), 0) : 0 } }));
+  const set = (st,what) => { Object.assign(st, what); p._render(); };
+  on('span', (span,st) => set(st,{ span, day: null }));
+  on('unit', (unit,st) => set(st,{ eur: unit === 'eur' }));
+  on('step', (by,st) => set(st,{ day: null, back: { ...st.back, [st.span]: Number(by) ? Math.max(st.back[st.span] + Number(by), 0) : 0 } }));
   on('sync', (button) => ehSyncMeter(p, button));
-  on('bar', (at) => ehPickBar(p, Number(at)));
+  on('bar', (at,st,key) => ehPickBar(p, Number(at),key));
 };

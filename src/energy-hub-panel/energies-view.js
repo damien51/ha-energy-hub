@@ -2,6 +2,8 @@
 // Electricity, water and gas side by side: what the meters say (Meters), the month against the budget, this year
 // against the last one and the report of the month that ended (Budget). Drawn from `utilities` and `months`.
 import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_VIOLET, ehEsc, ehIcon, ehInk, ehTicks, ehTint } from "./colours-helpers.js";
+import { ehHousehold } from "./home-view.js";
+import { ehFeature } from "./usages-view.js";
 
 const EH_ENERGY = { electricity: [EH_AMBER, 'flash-outline'], water: [EH_BLUE, 'water-outline'], gas: [EH_VIOLET, 'fire'], tank: [EH_VIOLET, 'propane-tank-outline'] };
 const ehUnits = (p) => ({ ...Object.fromEntries((p._data.utilities?.items || []).map((i) => [i.kind, i.unit])), tank: p._data.heating?.tank?.unit });
@@ -27,7 +29,7 @@ export const ehCurrentMonth = (p) => {
 export const ehCalendarMonth = (p) => (p._data.billing ? ehMonthName(p, p._data.generated.slice(0, 7)) : p._t('this_month'));
 /** "This month", or the dates of the bill's. */
 export const ehThisMonth = (p) => (p._data.billing ? ehCurrentMonth(p) : p._t('this_month'));
-const ehMonthName = (p, month, opts = { month: 'long' }) => new Date(`${month}-15T12:00`).toLocaleDateString(p._locale, opts);
+export const ehMonthName = (p, month, opts = { month: 'long' }) => new Date(`${month}-15T12:00`).toLocaleDateString(p._locale, opts);
 export const ehVolume = (p, v, unit) => (v == null ? '–' : unit === 'm³' && Math.abs(v) < 1 ? `${p._num(v * 1000, 0)} L` : `${p._num(v, v < 10 ? 1 : 0)} ${unit}`);
 const ehItem = (p, kind) => (p._data.utilities?.items || []).find((i) => i.kind === kind);
 
@@ -48,7 +50,7 @@ const ehForecast = (p, item) => {
 
 const ehWaterHours = (p, hours) => {
   const max = Math.max(...hours.map((h) => h || 0), 0.001);
-  const now = new Date(p._data.generated).getHours();
+  const now = Math.floor(p._minute(Date.parse(p._data.generated)/1000)/60);
   const label = (i) => (p._lang === 'fr' ? `${(now + 1 + i) % 24} h` : `${(now + 1 + i) % 24}:00`);
   const bars = hours.map((h, i) => `<i style="height:${(((h || 0) / max) * 100).toFixed(0)}%;background:${EH_BLUE}" title="${ehEsc(`${label(i)} · ${h == null ? '–' : ehVolume(p, h, 'm³')}`)}"></i>`).join('');
   return `<div class="hint gap">${ehEsc(p._t('mt.hours_24'))}</div><div class="nights hours">${bars}</div><div class="split hint"><span>${label(0)}</span><span>${label(12)}</span><span>${label(23)}</span></div>`;
@@ -85,7 +87,8 @@ const ehByMeter = (p, item) => {
 export const ehMeterMore = (p, kind) => {
   const item = ehItem(p, kind);
   if (!item) return '';
-  const own = kind === 'water' ? (item.hours ? ehWaterHours(p, item.hours) : '') : ehGasWeather(p, item);
+  const daily = ehHousehold(p)?.meters?.some(m => m.kind === kind && m.last) || p._stats?.answer?.kinds?.find((s) => s.kind === kind)?.late;
+  const own = kind === 'water' ? (item.hours && !daily ? ehWaterHours(p, item.hours) : '') : ehGasWeather(p, item);
   return `${own}${ehCompared(p, item)}${ehForecast(p, item)}${ehByMeter(p, item)}`;
 };
 
@@ -146,7 +149,10 @@ export const ehAllEnergies = (p) => {
     const strip = r.budget ? `${ehStrip(r.eur / r.budget, r.projected_eur > r.budget ? EH_RED : colour)}<div class="t3">${ehEsc(p._t('mt.of_budget', { a: p._pct(r.eur / r.budget), b: p._eur(r.budget, 0) }))}</div>` : `${ehStrip(r.eur / max, colour)}<div class="t3">${ehEsc(p._t('mt.no_budget'))}</div>`;
     return `<div class="erow"><span class="pa sm" style="${ehTint(colour)}">${ehIcon(icon, 15)}</span><span class="ename">${ehEsc(p._t(`hv.meter.${r.kind}`))}</span><div class="bar2">${strip}</div>${cell(p._t('hv.spent'), r.eur)}${cell(p._t('mt.expected'), r.projected_eur)}${cell(p._t('mt.year_ago'), r.year)}</div>`;
   };
-  return p._box(p._t('mt.all', { m: name.charAt(0).toUpperCase() + name.slice(1) }), total.budget ? p._t('hv.budget_line', { v: p._eur(total.budget, 0) }) : '', `<div class="alltop"><b>${ehEsc(p._eur(total.eur, 0))}</b><span class="hint">${ehEsc(p._t('hv.spent'))}</span><span class="right">${total.projected_eur != null ? `<b>${ehEsc(p._t('mt.expected_v', { v: p._eur(total.projected_eur, 0) }))}</b>` : ''}${over ? `<span class="t3" style="color:${ehInk(total.over > 0 ? EH_RED : EH_OK)}">${ehEsc(over)}</span>` : ''}</span></div>${ehMonthBar(p, rows)}${rows.map(line).join('')}`);
+  const expected = total.projected_eur != null ? p._t('mt.expected_v', { v: p._eur(total.projected_eur, 0) }) : '';
+  const title = p._t('mt.all', { m: name.charAt(0).toUpperCase() + name.slice(1) });
+  const limit = total.budget ? p._t('hv.budget_line', { v: p._eur(total.budget, 0) }) : '';
+  return `<section class="box">${ehFeature(p, 'budget', title, p._eur(total.eur, 0), [expected, limit, over].filter(Boolean).join(' · '))}${ehMonthBar(p, rows)}${rows.map(line).join('')}</section>`;
 };
 
 // ---------- this year and the last one

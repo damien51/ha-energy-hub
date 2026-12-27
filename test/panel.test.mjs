@@ -54,7 +54,7 @@ test('module cards compare live readings without inventing cell data or missing 
   ];
   const html = p._modules({ modules });
   assert.match(html, /&lt;one&gt;/);
-  assert.match(html, /-125 W/);
+  assert.match(html, /−125 W/);
   assert.match(html, /3\.320 V.*3\.340 V/);
   assert.match(html, /20 mV \(Max\)/);
   assert.match(html, /24\.0 °C \(Max\)/);

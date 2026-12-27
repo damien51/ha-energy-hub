@@ -1,13 +1,13 @@
 // ── A home without solar panels ──
 // Its tabs (Overview, Consumption, Budget, Meters), drawn from the `home` section of the snapshot (home_view.py). Costs
 // are shown only when a tariff is known; the tariff and EcoWatt bands, water and gas only when their entities exist.
-import { EH_AMBER, EH_BLUE, EH_CONSUMER_STYLE, EH_OK, EH_RED, EH_SCARCE, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehTicks } from "./colours-helpers.js";
+import { EH_AMBER, EH_BLUE, EH_OK, EH_RED, EH_SCARCE, EH_TEAL, EH_VIOLET, ehEsc, ehIcon, ehTicks, ehTint } from "./colours-helpers.js";
 import { ehLookAt, ehMoment } from "./now-view.js";
-import { ehAppliances } from "./usages-view.js";
-import { ehAllEnergies, ehCurrentMonth, ehThisMonth, ehMeterMore, ehPowerBox, ehReport, ehWaterAlerts, ehYears } from "./energies-view.js";
+import { ehAppliances, ehConsumerBadge, ehDisplayName, ehFeature, ehMeasure } from "./usages-view.js";
+import { ehAllEnergies, ehCurrentMonth, ehThisMonth, ehMeterMore, ehPowerBox, ehReport, ehWaterAlerts, ehYears, ehMonthName, ehStrip } from "./energies-view.js";
 import { ehInvoices } from "./invoices-view.js";
-import { ehStatistics } from "./stats-view.js";
-import { ehSimTab, ehSimulator } from "./plan-view.js";
+import { ehStatistics, ehParts, ehDayOf, ehTotal, ehRange, ehDayAt, ehCalendarWindow, ehMeterControls, ehSpell, ehSum, ehStatChart, ehSync, ehPublishedSeries, ehStatTiles } from "./stats-view.js";
+import { ehSimTab, ehSimulator, ehClock } from "./plan-view.js";
 import { ehFlowLink, ehPortraitCard, ehStretchedLink } from "./flow-portrait.js";
 
 const EH_OFFPEAK = EH_TEAL;
@@ -16,7 +16,7 @@ const EH_TENSE = '#F2A24A';
 const EH_SPENT = '#3C8A42';
 const EH_UNMEASURED = '#B4B2A9';
 // The consumers of no particular kind are many here: a colour each, instead of the greys of the solar view.
-const EH_OTHER_SHADES = ['#378ADD', '#85B7EB', '#C58A2B', '#5B8A9A', '#B06A9B'];
+export const EH_OTHER_SHADES = ['#378ADD', '#85B7EB', '#C58A2B', '#5B8A9A', '#B06A9B'];
 const EH_METER_COLOURS = { electricity: [EH_PEAK, 'flash-outline'], water: [EH_BLUE, 'water-outline'], gas: [EH_VIOLET, 'fire'] };
 
 /** Colour, icon and name of each row of the ranking, and of the consumers of the flow. */
@@ -28,18 +28,17 @@ const ehHomeStyles = (p) => {
     subscription: { color: '#5F5E5A', icon: 'file-document-outline', name: p._t('subscription') },
   };
   for (const c of p._data.consumers || []) {
-    const [shades, icon] = EH_CONSUMER_STYLE[c.kind] || EH_CONSUMER_STYLE.other;
-    const list = c.kind === 'other' ? EH_OTHER_SHADES : shades;
+    const [shades, icon] = ehConsumerBadge(p,c);
     const n = (seen[c.kind] = (seen[c.kind] ?? -1) + 1);
-    out[c.key] = { color: list[n % list.length], icon, name: c.name };
+    out[c.key] = { color: shades[n % shades.length], icon, name: ehDisplayName(p, c.name) };
   }
   return out;
 };
 
 const ehDate = (p, iso, opts) => new Date(`${iso}T12:00`).toLocaleDateString(p._locale, opts);
-const ehHour = (p, h) => (p._lang === 'fr' ? `${h} h` : `${h}:00`);
+export const ehHour = (p, h) => (p._lang === 'fr' ? `${h} h` : `${h}:00`);
 const ehDelay = (p, minutes) => (minutes < 60 ? `${minutes} min` : `${p._num(Math.round(minutes / 6) / 10, minutes % 60 && minutes < 600 ? 1 : 0)} h`);
-const ehStat = (label, value, sub = '', colour = '') => `<div class="kpi"><div class="k1">${ehEsc(label)}</div><div class="k2">${ehEsc(value)}</div><div class="k3"${colour ? ` style="color:color-mix(in srgb, ${colour} 75%, var(--primary-text-color))"` : ''}>${ehEsc(sub)}</div></div>`;
+export const ehStat = (label, value, sub = '', colour = '') => `<div class="kpi"><div class="k1">${ehEsc(label)}</div><div class="k2">${ehEsc(value)}</div><div class="k3"${colour ? ` style="color:color-mix(in srgb, ${colour} 75%, var(--primary-text-color))"` : ''}>${ehEsc(sub)}</div></div>`;
 const ehBar = (name, value, share, colour, extra = '') => `<div class="barrow hbar"><span>${ehEsc(name)}</span><div class="meter"><div style="width:${Math.max(Math.min(share, 1) * 100, 0.5).toFixed(1)}%;background:${colour}"></div></div><span><b>${ehEsc(value)}</b>${extra ? ` <i>${ehEsc(extra)}</i>` : ''}</span></div>`;
 
 // ---------- live flow: grid → home → what draws the most (and the battery there is)
@@ -262,7 +261,7 @@ const ehPeriodBars = (p, period) => {
   return `<div class="legend">${split ? ehSwatch(EH_OFFPEAK, p._t('hv.used_offpeak')) + ehSwatch(EH_PEAK, p._t('hv.used_peak')) + (unknown ? ehSwatch(EH_BLUE, p._t('hv.used_unknown')) : '') : ehSwatch(EH_BLUE, p._t('consumption'))}<span class="chip">${ehEsc(`${p._kwh(kwh)}${eur}`)}</span></div><svg class="curve${narrow ? ' narrow' : ''}" viewBox="0 0 ${W} 187" role="img" aria-label="${ehEsc(p._t(`periods.${period}`))}">${o}</svg>`;
 };
 
-const ehSegments = (p) => `<div class="seg">${['today', '7d', '30d', '12m'].map((k) => `<button class="${p._period === k ? 'on' : ''}" data-period="${k}">${ehEsc(p._t(`periods.${k}`))}</button>`).join('')}</div>`;
+export const ehSegments = (p) => `<div class="seg">${['today', '7d', '30d', '12m'].map((k) => `<button class="${p._period === k ? 'on' : ''}" data-period="${k}">${ehEsc(p._t(`periods.${k}`))}</button>`).join('')}</div>`;
 
 const ehDaySection = (p) => `<section class="box"><div class="hd"><h3>${ehEsc(p._t(p._period === 'today' ? 'hv.day_title' : 'tabs.consumption'))}</h3>${ehSegments(p)}</div>${p._period === 'today' ? ehDayRibbon(p) : ehPeriodBars(p, p._period)}</section>`;
 
@@ -285,7 +284,7 @@ export const ehHomeOverview = (p) => {
 };
 
 // Shared tabs also work alongside the solar overview without changing the type of home.
-const ehHousehold = (p) => p._data.home ?? p._data.household;
+export const ehHousehold = (p) => p._data.home ?? p._data.household;
 
 // ---------- Consumption
 const ehHeatmap = (p) => {
@@ -303,7 +302,7 @@ const ehStandbyBoxes = (p) => {
   const s = ehHousehold(p).standby;
   if (!s) return p._box(p._t('hv.standby'), '', `<div class="hint">${ehEsc(p._t('hv.standby_learning'))}</div>`);
   const max = Math.max(s.rest_w, ...s.items.map((i) => i.w), 1);
-  const rows = s.items.map((i) => ehBar(i.name, p._w(i.w), i.w / max, EH_VIOLET)).join('') + (s.rest_w >= 1 ? ehBar(p._t('hv.unmeasured'), p._w(s.rest_w), s.rest_w / max, EH_UNMEASURED) : '');
+  const rows = s.items.map((i) => ehBar(ehDisplayName(p, i.name), p._w(i.w), i.w / max, EH_VIOLET)).join('') + (s.rest_w >= 1 ? ehBar(p._t('hv.unmeasured'), p._w(s.rest_w), s.rest_w / max, EH_UNMEASURED) : '');
   const top = Math.max(...s.nights.map(([, w]) => w), 1);
   const since = s.rise?.since;
   const bars = s.nights.map(([d, w]) => `<i style="height:${((w / top) * 100).toFixed(1)}%;background:color-mix(in srgb, ${EH_VIOLET} ${since && d >= since ? 100 : 50}%, var(--card-background-color))" title="${ehEsc(`${ehDate(p, d, { day: 'numeric', month: 'short' })} · ${p._w(w)}`)}"></i>`).join('');
@@ -316,9 +315,12 @@ const ehStandbyBoxes = (p) => {
 export const ehHomeConsumption = (p) => {
   const H = ehHousehold(p);
   const { today, standby } = H;
-  return `<div class="kpis">${ehStat(p._t('periods.today'), p._kwh(today.kwh), today.eur != null ? p._eur(today.eur) : '')}${ehStat(p._t('hv.average_30'), p._kwh(H.avg_day_kwh), p._t('hv.a_day'))}${ehStat(p._t('hv.max_power'), today.peak_kw != null ? `${p._num(today.peak_kw, 1)} k${H.unit}` : '–', today.peak_at ? `${p._time(Date.parse(today.peak_at) / 1000)} · ${p._t('hv.of_kva', { v: H.kva })}` : '')}${ehStat(p._t('hv.standby'), standby ? p._w(standby.w) : '–', standby?.share != null ? p._t('hv.of_a_day', { v: p._pct(standby.share) }) : '')}</div>
+  return `<div class="ui-duo"><div class="ui-side"><section class="box">
+    ${ehFeature(p, 'consumption', `${p._t('role.grid_import_energy')} · ${p._t('today')}`, p._kwh(today.kwh), today.eur != null ? p._eur(today.eur) : '')}
+    <div class="kpis n3">${ehStat(p._t('hv.average_30'), p._kwh(H.avg_day_kwh), p._t('hv.a_day'))}${ehStat(p._t('hv.max_power'), today.peak_kw != null ? `${p._num(today.peak_kw, 1)} k${H.unit}` : '–', today.peak_at ? `${p._time(Date.parse(today.peak_at) / 1000)} · ${p._t('hv.of_kva', { v: H.kva })}` : '')}${ehStat(p._t('hv.standby'), standby ? p._w(standby.w) : '–', standby?.share != null ? p._t('hv.of_a_day', { v: p._pct(standby.share) }) : '')}</div></section>
+    ${p._box(p._t('hv.hourly'), p._t('hv.hourly_hint'), ehHeatmap(p))}</div>
     ${ehRankingBox(p, p._t('hv.draws'), H.ranking.today, p._t('today'))}
-    ${p._box(p._t('hv.hourly'), p._t('hv.hourly_hint'), ehHeatmap(p))}${ehStandbyBoxes(p)}`;
+    </div>${ehStandbyBoxes(p)}`;
 };
 
 // ---------- Budget
@@ -408,18 +410,181 @@ export const ehHouseholdRules = (d) => {
   ];
 };
 
+// Read the calendar totals only for the linked Veolia contract. The daily
+// statistics stay the source of the graph; never patch them with a difference.
+const ehVeoliaTotals = (p, source, m) => {
+  if (!source?.late || source.sync?.length !== 1 || m.kind !== 'water' || m.unit !== 'm³') return null;
+  const id = source.sync[0].last;
+  const { states, entities } = p._hass || {};
+  if (!states?.[id]) return null;
+  const device = entities?.[id]?.device_id;
+  const prefix = id.match(/^(sensor\..*veolia_compteur_.+_)derniere_synchronisation_reussie$/)?.[1];
+  if (!prefix && !(device && entities[id].platform === 'veolia_compteur')) return null;
+  const siblings = device ? Object.values(entities).filter(e => e.device_id === device && e.platform === 'veolia_compteur') : [];
+  const month = p._data.generated.slice(0,7);
+  const read = (key, suffix, unit) => {
+    const ref = siblings.find(e => e.translation_key === key)?.entity_id || (prefix && prefix + suffix);
+    if (!ref || (device && entities?.[ref]?.device_id && entities[ref].device_id !== device)) return null;
+    const state = states[ref];
+    if (state?.attributes?.mois_reference !== month || state.attributes.unit_of_measurement !== unit || !state.state?.trim()) return null;
+    return Number.isFinite(Number(state.state)) ? Number(state.state) : null;
+  };
+  const used = read('monthly','consommation_du_mois','m³');
+  if (used == null) return null;
+  return { used, year: read('yearly','consommation_de_lannee','m³'), cost: read('monthly_cost','cout_estime_du_mois',p._data.currency || 'EUR') };
+};
+
+const ehMeterAudit = (p, s, official) => {
+  if (!official) return '';
+  const fr = p._lang === 'fr';
+  const month = p._data.generated.slice(0,7);
+  const [y,m] = ehParts(ehDayOf(`${month}-01`));
+  const row = (label, start, value) => {
+    if (value == null || start > s.last) return '';
+    const sum = ehTotal(s,ehRange(start,s.last),s.used);
+    const delta = sum == null ? null : Math.round((sum - value) * 1000);
+    const volume = v => v == null ? '–' : p._num(v,3);
+    return `<span>${ehEsc(label)}</span><b>${volume(value)}</b><span>${volume(sum)}</span><span>${delta == null ? '–' : `${delta > 0 ? '+' : ''}${p._num(delta,0)} L`}</span>`;
+  };
+  const rows = row(ehMonthName(p,month,{month:'short'}),ehDayAt(y,m,1),official.used) + row(y,ehDayAt(y,0,1),official.year);
+  return rows ? `<div class="mc-audit"><span>m³</span><span>Veolia</span><span>${fr ? 'Σ relevés' : 'Σ days'}</span><span>${fr ? 'Écart' : 'Delta'}</span>${rows}</div>` : '';
+};
+
+const ehElectricHistory = (p, m) => {
+  const H = ehHousehold(p);
+  const periods = { ...H.periods, '14d': m.days.map(([d,kwh]) => ({d,kwh,eur:H.periods?.['30d']?.find(r => r.d === d)?.eur})) };
+  const options = ['7d','14d','30d','12m'].filter(k => periods[k]?.length);
+  if (!options.length) return '';
+  const key = options.includes(p._mcPeriod) ? p._mcPeriod : null;
+  const today = p._data.generated.slice(0,10);
+  const now = ehDayOf(today);
+  const span = key ? (key==='12m'?'year':key==='7d'?'week':'month') : p._mcSpan || 'week';
+  const monthly = span==='year';
+  const rows = periods[key || (monthly?'12m':'30d')] || (monthly?[]:periods['14d']);
+  const byDay = new Map(rows.map(r=>[ehDayOf(monthly?`${r.d}-01`:r.d),r]));
+  const first = Math.min(...byDay.keys());
+  const w = ehCalendarWindow(now,span,key?0:p._mcBack || 0);
+  if (key) Object.assign(w,{from:first,to:Math.max(...byDay.keys()),rolling:true});
+  w.older = !key && w.from>first;
+  const dates = key ? [...byDay.keys()] : monthly ? Array.from({length:12},(_,i)=>ehDayAt(ehParts(w.from)[0],i,1)) : ehRange(w.from,w.to);
+  const bars = dates.map(at=>{
+    const r = byDay.get(at);
+    return {at,used:r?.kwh,eur:r?.eur,partial:!!r && today.startsWith(r.d),missing:at<=now && r?.kwh==null};
+  });
+  const canPrice = rows.some(r => r.eur != null);
+  const money = !!(canPrice && p._mcMoney);
+  const state = { eur: money, day:p._mcDay };
+  const label = p._lang==='fr'?'Périodes glissantes':'Rolling periods';
+  const choices = options.map(k=>`<option value="${k}"${key===k?' selected':''}>${ehEsc(k==='14d'?(p._lang==='fr'?'14 j':'14 d'):p._t(`periods.${k}`))}</option>`).join('');
+  const menu = `<label class="mc-rolling${key?' on':''}" title="${label}">${ehIcon('calendar-month',17)}<select data-mc-rolling aria-label="${label}"><option disabled value=""${key?'':' selected'}>${label}</option>${choices}</select></label>`;
+  const tools = ehMeterControls(p,w,'kWh',canPrice,money,menu);
+  const date = b => ehSpell(p,b.at,monthly ? {month:'short',year:'numeric'} : {day:'numeric',month:'short'});
+  const sum = what => {
+    const known = bars.filter(b => b.used != null);
+    return known.length && known.every(b => b[what] != null) ? ehSum(known.map(b => b[what])) : null;
+  };
+  const energy = v => v == null ? '–' : `${p._num(v,2)} kWh`;
+  const cost = v => v == null ? '–' : p._eur(v);
+  const selected = bars.find(b => b.at === state.day) || bars.filter(b => b.used != null).at(-1);
+  const detail = selected ? `<div class="readout" role="status"><b>${ehEsc(date(selected))}</b><strong>${ehEsc(energy(selected.used))}</strong>${selected.eur == null ? '' : ehEsc(cost(selected.eur))}${selected.partial ? ` · ${ehEsc(p._t('st.partial'))}` : ''}</div>` : '';
+  const chart = ehStatChart(p,{kind:'electricity',unit:'kWh',eur:canPrice || null},{span,bars},state);
+  const partial = bars.some(b=>b.partial || b.missing || (money && b.used!=null && b.eur==null));
+  return `<div class="mc-history">${tools}
+    <div class="mc-total"><strong>${ehMeasure(money ? cost(sum('eur')) : energy(sum('used')))}</strong>${canPrice ? `<span>${ehEsc(money ? energy(sum('used')) : cost(sum('eur')))}</span>` : ''}${partial?`<span class="mc-change">${ehEsc(p._t('st.partial'))}</span>`:''}</div>
+    ${chart}${detail}${canPrice ? `<div class="hint">${ehEsc(p._t('mt.energy_cost'))}</div>` : ''}</div>`;
+};
+
+const ehTariffStrip = (p,H) => {
+  const t = H.tariff;
+  const price = rate => rate == null ? '' : `${p._eur(rate,4)}/kWh`;
+  const bands = t.bands || [];
+  if (!bands.length || bands.every(b => b.off == null)) return `<div class="hint">${ehEsc(price(t.price) || p._t('hv.no_tariff'))}</div>`;
+  const now = p._minute(Date.parse(p._data.generated)/1000);
+  const active = bands.findIndex(b => now >= b.start && now < b.end);
+  const index = p._mcDate === p._data.generated.slice(0,10) && bands[p._mcBand] ? p._mcBand : active;
+  const first = bands[0], last = bands.at(-1);
+  const overnight = first !== last && first.off === last.off && first.price === last.price && first.color === last.color;
+  const label = b => {
+    const wrap = overnight && (b === first || b === last);
+    const from = wrap ? last.start : b.start;
+    const to = wrap ? first.end : b.end;
+    const end = b === last && b === bands[active] && t.next?.minutes > 1440 - now ? ehClock(p,t.next.at) : p._hm(to);
+    return [p._t(b.off ? 'hv.offpeak' : 'hv.peak'), `${p._hm(from)} – ${end}`, price(b.price)].filter(Boolean).join(' · ');
+  };
+  const segments = bands.map((b,i) => `<button class="${b.off ? 'low' : 'high'}" style="flex:${b.end-b.start}" data-mc-band="${i}" aria-label="${ehEsc(label(b))}" title="${ehEsc(label(b))}" aria-pressed="${i === index}"></button>`).join('');
+  return `<div class="mc-rate"><div role="status">${ehEsc(bands[index] ? label(bands[index]) : price(t.price))}</div>
+    <div class="mc-bands" style="--at:${now / 14.4}%">${segments}</div>
+    <div class="mc-clock">${[0,6,12,18,24].map(h => `<span>${ehEsc(ehHour(p,h))}</span>`).join('')}</div></div>`;
+};
+
+export const ehBindMeters = (p,root) => {
+  const on = (key, run) => {
+    for (const el of root.querySelectorAll(`[data-mc-${key}]`)) {
+      const value = el.getAttribute(`data-mc-${key}`);
+      const pick = () => {
+        run(value);
+        p._render();
+        root.querySelector(`[data-mc-${key}="${value}"]`)?.focus({preventScroll:true});
+      };
+      el.addEventListener('click',pick);
+      if (key === 'day') el.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+      });
+    }
+  };
+  root.querySelector('[data-mc-rolling]')?.addEventListener('change',e=>{
+    p._mcPeriod = e.target.value;
+    p._mcDay = null;
+    p._mcBack = 0;
+    p._render();
+    root.querySelector('[data-mc-rolling]')?.focus({preventScroll:true});
+  });
+  on('span',v => { p._mcSpan = v; p._mcPeriod = null; p._mcBack = 0; p._mcDay = null; });
+  on('step',v => {
+    p._mcBack = Number(v) ? Math.max(0,(p._mcBack || 0)+Number(v)) : 0;
+    p._mcPeriod = null;
+    p._mcDay = null;
+  });
+  on('unit',v => { p._mcMoney = v === 'eur'; });
+  on('day',v => { p._mcDay = Number(v); });
+  on('band',v => {
+    p._mcBand = p._mcBand === Number(v) ? null : Number(v);
+    p._mcDate = p._data.generated.slice(0,10);
+  });
+};
+
 const ehMeterBox = (p, m) => {
   const [colour, icon] = EH_METER_COLOURS[m.kind];
-  const max = Math.max(...m.days.map(([, v]) => v || 0), 0.001);
+  const electric = m.kind === 'electricity';
+  const source = electric ? null : p._stats?.answer?.kinds.find(s => s.kind === m.kind);
+  const official = ehVeoliaTotals(p,source,m);
   const unit = m.unit || '';
-  const amount = (v) => (v == null ? '–' : `${p._num(v, v < 10 ? 2 : 0)} ${unit}`.trim());
+  const amount = (v) => (v == null ? '–' : `${p._num(v, official ? 3 : v < 10 ? 2 : 1)} ${unit}`.trim());
   const [whole, decimals] = m.index == null ? ['–', ''] : [String(Math.floor(m.index)).padStart(6, '0').replace(/(\d{3})(\d{3})$/, '$1 $2'), unit === 'kWh' ? '' : `${p._num(m.index % 1, 2)}`.slice(1)];
-  const bars = m.days.map(([d, v]) => `<i style="height:${(((v || 0) / max) * 100).toFixed(0)}%;background:${colour}" title="${ehEsc(`${ehDate(p, d, { day: 'numeric', month: 'short' })} · ${amount(v)}`)}"></i>`).join('');
+  const water = m.kind === 'water' && unit === 'm³';
+  const daily = v => water && v != null ? `${p._num(v * 1000,0)} L` : amount(v);
   const cell = (label, value) => `<div><div class="k1">${ehEsc(label)}</div><b>${ehEsc(value)}</b></div>`;
   // A supplier's statistics may have no index, and today is not published: the last day that is.
   const index = m.last && m.index == null ? '' : `<div class="index">${whole}<small>${decimals} ${ehEsc(unit)}</small></div>`;
-  const day = m.last ? cell(p._t('mt.read_on', { d: ehDate(p, m.last[0], { day: 'numeric', month: 'short' }) }), amount(m.last[1])) : cell(p._t('periods.today'), amount(m.today));
-  return `<section class="box"><div class="hd"><h3 class="mname"><span style="color:${colour}">${ehIcon(icon, 18)}</span>${ehEsc(p._t(`hv.meter.${m.kind}`))}</h3>${m.age != null ? `<span class="hint">${ehEsc(p._t('last_seen', { v: ehDelay(p, Math.max(Math.round(m.age / 60), 1)) }))}</span>` : ''}</div>${index}<div class="mvals">${day}${cell(ehThisMonth(p), amount(m.month))}${m.month_eur != null ? cell(p._t(m.kind === 'electricity' ? 'mt.energy_cost' : 'hv.month_cost'), p._eur(m.month_eur, m.month_eur < 100 ? 2 : 0)) : ''}</div><div class="nights mdays">${bars}</div><div class="hint">${ehEsc(p._t('hv.last_14'))}</div>${ehMeterMore(p, m.kind)}</section>`;
+  const last = m.last ? m.last[1] : m.today;
+  const day = cell(m.last ? p._t('mt.read_on', { d: ehDate(p, m.last[0], { day: 'numeric', month: 'short' }) }) : p._t('periods.today'),
+    daily(last));
+  // Keep each button next to its provider when there are multiple contracts.
+  const single = source?.sync?.length === 1;
+  const button = single ? ehSync(p, source, p._stats, 'button') : '';
+  const status = source ? ehSync(p, source, p._stats, single ? 'status' : 'all') : '';
+  const cost = official ? official.cost : m.month_eur;
+  const costLabel = official ? (p._lang === 'fr' ? 'Coût estimé' : 'Estimated cost') : p._t(electric ? 'mt.energy_cost' : 'hv.month_cost');
+  const values = day + cell(official ? p._t('this_month') : ehThisMonth(p),amount(official?.used ?? m.month)) + (cost == null ? '' : cell(costLabel,p._eur(cost)));
+  const series = source && ehPublishedSeries(p,source,p._stats.answer.today);
+  const history = electric ? ehElectricHistory(p,m) : source ? ehStatistics(p,source) : '';
+  const more = ehMeterMore(p,m.kind) + (series ? ehStatTiles(p,series) : '');
+  const key = `meter-${m.kind}`;
+  const details = more ? `<details data-ui-open="${key}"${p._uiOpen?.has(key) ? ' open' : ''}><summary>${ehEsc(p._lang === 'fr' ? 'Moyennes, records et prévisions' : p._t('st.title'))}</summary>${more}</details>` : '';
+  const age = m.age == null ? '' : `<span class="hint">${ehEsc(p._t('last_seen', { v: m.age < 60 ? `${Math.round(m.age)} s` : ehDelay(p,Math.round(m.age/60)) }))}</span>`;
+  return `<section class="box instrument mc-${m.kind}">
+    <div class="hd"><h3 class="mname"><span class="pa" style="${ehTint(colour)}">${ehIcon(icon,19)}</span>${ehEsc(p._t(`hv.meter.${m.kind}`))}${official ? ' · Veolia' : ''}</h3>${button}${age}</div>
+    ${index}<div class="mvals">${values}</div>${history}${ehMeterAudit(p,series,official)}${status}${details}${electric ? ehPowerBox(p) : ''}</section>`;
 };
 
 export const ehHomeMeters = (p) => {
@@ -438,5 +603,11 @@ export const ehHomeMeters = (p) => {
   );
   const tiles = `<div class="kpis">${power}${ehStat(p._t('hv.max_power'), today.peak_kw != null ? `${p._num(today.peak_kw, 1)} k${H.unit}` : '–', today.peak_at ? p._time(Date.parse(today.peak_at) / 1000) : '')}${ehStat(p._t('hv.period'), period, t.next ? p._t('hv.until', { v: p._time(Date.parse(t.next.at) / 1000) }) : '')}${ehStat(p._t('contract'), H.offer ? H.offer.name.split(' · ').pop() : '–', `${H.kva} kVA${H.kva_assumed ? ` · ${p._t('assumed')}` : ''}`)}</div>`;
   const name = d.layout.meter || p._t('grid');
-  return `${ehWaterAlerts(p)}${p._box(name, H.meter_age != null ? p._t('last_seen', { v: H.meter_age < 60 ? `${H.meter_age} s` : ehDelay(p, Math.round(H.meter_age / 60)) }) : '', tiles)}<div class="meters">${H.meters.map((m) => ehMeterBox(p, m)).join('')}</div>${ehStatistics(p)}${ehPowerBox(p)}`;
+  const ratio = !out && grid != null && H.kva > 0 ? grid / H.kva : null;
+  const gauge = ratio == null ? '' : `<div class="mc-gauge">${ehStrip(ratio,ratio >= 1 ? EH_RED : ratio >= .8 ? EH_AMBER : EH_OK)}<b>${H.unit === 'VA' ? '' : '≈ '}${ehEsc(p._pct(ratio))}</b></div>`;
+  const age = H.meter_age != null ? p._t('last_seen', { v: H.meter_age < 60 ? `${Math.round(H.meter_age)} s` : ehDelay(p, Math.round(H.meter_age / 60)) }) : '';
+  const gridBox = `<section class="box mc-grid"><div><div class="hd"><h3 class="mname"><span class="pa" style="${ehTint(EH_BLUE)}">${ehIcon('transmission-tower',18)}</span>${ehEsc(name)}</h3><span class="hint">${ehEsc(age)}</span></div>${tiles}${gauge}</div>${ehTariffStrip(p,H)}</section>`;
+  const load = d.utilities?.items?.length;
+  const info = load && (p._stats?.error || !p._stats?.answer) ? `<div class="hint" role="status">${ehEsc(p._stats?.error || p._t('loading'))}</div>` : '';
+  return `${ehWaterAlerts(p)}${gridBox}<div class="mc-cards"${load ? ' data-stats' : ''}>${H.meters.map(m => ehMeterBox(p,m)).join('')}</div>${info}${H.meters.some(m => m.kind === 'electricity') ? '' : ehPowerBox(p)}`;
 };
