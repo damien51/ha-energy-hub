@@ -137,7 +137,7 @@ export class EnergyHubPanel extends HTMLElement {
     try {
       const subPromise = this._hass.connection.subscribeMessage(
         (data) => {
-          if (!this.isConnected) return;
+          if (this.isConnected === false) return;
           this._data = data;
           this._softRender();
           if (this._tab === 'usages') ehLoadUsages(this);
@@ -146,17 +146,17 @@ export class EnergyHubPanel extends HTMLElement {
       );
       this._unsub = subPromise;
       const unsub = await subPromise;
-      if (!this.isConnected || this._unsub !== subPromise) {
+      if (this.isConnected === false || this._unsub !== subPromise) {
         unsub?.();
         return;
       }
       const settings = await this._hass.callWS({ type: 'energy_hub/settings' });
-      if (!this.isConnected) return;
+      if (this.isConnected === false) return;
       this._settings = settings;
       this._render();
     } catch (err) {
       if (quiet) throw err;
-      if (!this.isConnected) return;
+      if (this.isConnected === false) return;
       this._error = err?.message || String(err);
       this._render();
     }
@@ -177,7 +177,7 @@ export class EnergyHubPanel extends HTMLElement {
     // The reload takes a moment: retry until the new coordinator answers (about 15 s at most).
     for (let i = 0; i < 15; i += 1) {
       await new Promise((r) => setTimeout(r, 1000));
-      if (!this.isConnected) return;
+      if (this.isConnected === false) return;
       try {
         await this._connect(true);
         return;
@@ -185,7 +185,7 @@ export class EnergyHubPanel extends HTMLElement {
         this._unsub = null;
       }
     }
-    if (!this.isConnected) return;
+    if (this.isConnected === false) return;
     this._error = 'Energy Hub did not come back after the reload';
     this._render();
   }
@@ -206,7 +206,7 @@ export class EnergyHubPanel extends HTMLElement {
       const res = await fetch(`/energy_hub_static/i18n/${lang}.json?v=${ENERGY_HUB_PANEL_VERSION}`);
       if (res.ok) {
         EH_I18N[lang] = await res.json();
-        if (this.isConnected) this._render();
+        if (this.isConnected !== false) this._render();
       }
     } catch (_err) {
       // English stays
@@ -2601,7 +2601,7 @@ export class EnergyHubPanel extends HTMLElement {
         if (!note) {
           note = btn.ownerDocument.createElement('span');
           note.className = 'hint savemsg';
-          note.setAttribute('data-rc-own', '');
+          note.setAttribute?.('data-rc-own', '');
           bar.append(note);
         }
         note.textContent = err.message;

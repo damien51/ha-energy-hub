@@ -232,10 +232,10 @@ export const ehLoadSimulation = async (p) => {
   const asked = (s.asked = (s.asked || 0) + 1);
   try {
     const answer = await p._hass.callWS({ type: 'energy_hub/simulate', kwp: s.kwp, battery_kwh: s.battery_kwh, offer: s.offer });
-    if (asked !== s.asked || !p.isConnected) return; // a later question is on its way
+    if (asked !== s.asked || p.isConnected === false) return; // a later question is on its way
     Object.assign(s, { answer, error: null });
   } catch (err) {
-    if (asked !== s.asked || !p.isConnected) return;
+    if (asked !== s.asked || p.isConnected === false) return;
     s.error = err?.message || String(err);
   }
   p._softRender();

@@ -203,7 +203,7 @@ export const ehLoadUsages = async (p, before = null) => {
   if (before) p._usagesLoadingOlder = before;
   try {
     const got = await p._hass.callWS({ type: 'energy_hub/usages', days: before ? 7 : p._usagesDays || 2, ...(before ? { before } : {}) });
-    if (!p.isConnected || (!before && req !== p._usagesReq)) return;
+    if (p.isConnected === false || (!before && req !== p._usagesReq)) return;
     if (before && p._usages) {
       const seen = new Set(p._usages.events.map((e) => e.id));
       const olderEvents = got.events.filter((e) => !seen.has(e.id));
@@ -212,12 +212,12 @@ export const ehLoadUsages = async (p, before = null) => {
     } else p._usages = got;
     p._usagesError = null;
   } catch (err) {
-    if (!p.isConnected || req !== p._usagesReq) return;
+    if (p.isConnected === false || req !== p._usagesReq) return;
     p._usagesError = err?.message || String(err);
   } finally {
     if (before && p._usagesLoadingOlder === before) p._usagesLoadingOlder = null;
   }
-  if (p.isConnected && p._tab === 'usages') p._softRender();
+  if (p.isConnected !== false && p._tab === 'usages') p._softRender();
 };
 
 export const ehBindUsages = (p, root) => {

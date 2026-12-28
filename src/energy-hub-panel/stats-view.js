@@ -331,7 +331,7 @@ export const ehLoadStats = async (p) => {
   } catch (err) {
     Object.assign(st, { error: err?.message || String(err), failed: p._data.generated, key: undefined });
   }
-  if (p.isConnected && p._tab === 'meters') p._softRender();
+  if (p.isConnected !== false && p._tab === 'meters') p._softRender();
 };
 
 /** Asks the supplier's integration for its latest readings, then reads the days again. */
