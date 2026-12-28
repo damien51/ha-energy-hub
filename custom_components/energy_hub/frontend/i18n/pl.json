@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Widok kompaktowy",
     "detailed": "Szczegółowy przepływ",
+    "all_devices": "Wszystkie urządzenia ({n})",
+    "fewer_devices": "Mniej urządzeń",
     "refresh": "Odśwież",
     "panel": "panel",
     "best_panel": "Najlepszy panel dzisiaj",

@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Kompakt nézet",
     "detailed": "Részletes áramlás",
+    "all_devices": "Minden eszköz ({n})",
+    "fewer_devices": "Kevesebb eszköz",
     "refresh": "Frissítés",
     "panel": "panel",
     "best_panel": "A mai legjobb panel",

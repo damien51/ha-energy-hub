@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Kompakt visning",
     "detailed": "Detaljeret flow",
+    "all_devices": "Alle enheder ({n})",
+    "fewer_devices": "Færre enheder",
     "refresh": "Opdater",
     "panel": "panel",
     "best_panel": "Bedste panel i dag",

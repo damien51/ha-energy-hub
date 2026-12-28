@@ -969,7 +969,7 @@ test('today chart: the axis is scaled on the plotted hours only (#81)', () => {
   assert.equal(p._curve(), base);
 });
 
-test('portrait flow: round dots at any width, a single animated consumer link (#81)', () => {
+test('portrait flow: round dots at any width, consumer links in their own colour (#81)', () => {
   const p = panel('en');
   const portrait = p._flow().slice(p._flow().indexOf('<section class="flow-portrait"'));
   // Drawn at 360 px: x and y radii equal
@@ -988,9 +988,11 @@ test('portrait flow: round dots at any width, a single animated consumer link (#
   p._fitPortrait();
   assert.deepEqual(set, [['rx', '2.25']]);
   assert.equal(p._portraitWidth, 480);
+  // The trunk under the home carries no dots of its own: every consumer's dots are in its colour
   const portraitHtml = wide.slice(wide.indexOf('<section class="flow-portrait"'));
-  assert.match(portraitHtml, /<path d="M180 232 L180 427"[^>]*\/><ellipse/);
-
+  const trunk = portraitHtml.match(/<path d="M180 232 L180 407"[^>]*\/>(<ellipse)?/);
+  assert.ok(trunk && !trunk[1], 'a plain track');
+  for (const c of p._consumers().filter((c) => c.kw > 0.02)) assert.match(portraitHtml, new RegExp(`<ellipse class="fp-dot"[^>]*fill="${c.color}"`));
 });
 
 test('copy to the clipboard: the Clipboard API, else a hidden textarea over plain HTTP, never a false success', async () => {
@@ -1079,4 +1081,15 @@ test('a push that changes nothing shown leaves the page as it is', () => {
   assert.equal(writes, 2, 'another page: written');
   p._render();
   assert.equal(writes, 3, 'asked for: always written');
+});
+
+test('compact flow: the button of the whole list, past eight devices', () => {
+  const p = panel('en');
+  p._data.consumers = Array.from({ length: 12 }, (_, i) => ({ ...snapshot.consumers[0], key: `c${i}`, name: `Load ${i}`, kw: 0.1, kwh: 1 }));
+  const tiles = (html) => html.match(/class="ui-load ov-active/g).length;
+  assert.equal(tiles(p._flow(true)), 8);
+  assert.match(p._flow(true), /data-loads-toggle aria-expanded="false">All devices \(12\)</);
+  p._showAllLoads = true;
+  assert.equal(tiles(p._flow(true)), 12);
+  assert.match(p._flow(true), /data-loads-toggle aria-expanded="true">Fewer devices</);
 });

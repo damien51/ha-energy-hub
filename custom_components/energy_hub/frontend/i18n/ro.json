@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Vedere compactă",
     "detailed": "Flux detaliat",
+    "all_devices": "Toate dispozitivele ({n})",
+    "fewer_devices": "Mai puține dispozitive",
     "refresh": "Reîmprospătează",
     "panel": "panou",
     "best_panel": "Cel mai bun panou azi",

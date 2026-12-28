@@ -445,10 +445,11 @@ export class EnergyHubPanel extends HTMLElement {
     let o = `<svg class="flow" viewBox="0 0 680 ${subs.length ? 398 : cons.length ? 312 : 228}" role="img" aria-label="${ehEsc(this._t('energy_flow'))}">`;
     const mw = 150;
     const middle = (list, i) => 340 + (i - (list.length - 1) / 2) * (mw + 12);
-    let links = cons.length ? flowPath('M340 218 L340 248', load, EH_OK) : '';
+    // The links of those drawing the most on top: the track of one at rest would hide their dots.
+    let links = '';
     let tiles = '';
     const tile = (c, cx, y, x0, y0) => {
-      if (c.parent) links += flowPath(`M${x0} ${y0} C${x0} ${y0 + 18} ${cx} ${y - 18} ${cx} ${y}`, c.kw || 0, c.color);
+      links = flowPath(`M${x0} ${y0} C${x0} ${y0 + 18} ${cx} ${y - 18} ${cx} ${y}`, c.kw || 0, c.color) + links;
       const parent = cons.find((x) => x.key === c.parent);
       const title = [parent ? `${parent.name} › ${c.name}` : c.name, `${this._kwh(c.kwh || 0)} ${this._t('today')}`, c.solar_share != null ? this._t('solar_share', { v: this._pct(c.solar_share) }) : ''].filter(Boolean).join(' · ');
       tiles += `<foreignObject x="${cx - mw / 2}" y="${y}" width="${mw}" height="58"><div xmlns="http://www.w3.org/1999/xhtml" class="node cnode" title="${ehEsc(title)}"><div class="pa" style="background:${c.color}22;color:${c.color}">${ehIcon(c.icon, 15)}</div><div class="tt"><div class="t1">${ehEsc(c.name)}</div><div class="t2">${this._kw(c.kw || 0)}</div><div class="t3 ckwh">${ehConsumerDay(this, c)}</div></div></div></foreignObject>`;

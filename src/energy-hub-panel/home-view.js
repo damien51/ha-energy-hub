@@ -86,7 +86,10 @@ const ehHomeFlow = (p) => {
   const mw = 156;
   const step = mw + 12;
   const start = 340 - (shown.length * step - 12) / 2;
-  if (shown.length) o += ehFlowLink(`M${mid} 72 C${mid} 96 340 84 340 108`, load, EH_OK);
+  shown.forEach((r, i) => {
+    const cx = start + i * step + mw / 2;
+    o += ehFlowLink(`M${mid} 72 C${mid} 96 ${cx} 84 ${cx} 108`, r.kw, styles[r.key].color);
+  });
   o += node(gx, 8, 190, 'transmission-tower', gridColour, gridName, gridValue, gridSub);
   o += node(hx, 8, 210, 'home-lightning-bolt-outline', EH_OK, p._t('home'), p._kw(load), homeSub);
   if (fleet) o += node(490, 8, 180, 'battery-charging', EH_TEAL, `${p._t('battery')} · ${battState}`, level, p._kw(batt));
@@ -106,14 +109,13 @@ const ehHomeFlow = (p) => {
   const home = { ...top, y: 124 };
   boxes.push(ehPortraitCard(width, home, 'home-lightning-bolt-outline', EH_OK, p._t('home'), p._kw(load), `<div class="fp-meta">${ehEsc(homeSub)}</div>`));
   const all = [...shown.map((r) => ({ ...styles[r.key], kw: r.kw, value: p._kw2(r.kw), line: sub(r) })), ...(fleet ? [{ color: EH_TEAL, icon: 'battery-charging', name: `${p._t('battery')} · ${battState}`, kw: Math.abs(batt), back: batt < 0, value: level, line: p._kw(batt) }] : [])];
-  if (shown.length) lines += ehStretchedLink(`M${cx} 210 L${cx} 246`, load, EH_OK, false, fit);
   all.forEach((r, i) => {
     const box = { x: i % 2 ? 189 : 0, y: 246 + Math.floor(i / 2) * 104, w: 171, h: 90 };
     const x = i % 2 ? cx + 4 : cx - 4;
     // The first row hangs from the home; the next ones go down the gap between the two columns.
     const y = i < 2 ? 246 : box.y + 45;
     const edge = i % 2 ? box.x : box.x + box.w;
-    if (i === shown.length) lines += ehStretchedLink(i < 2 ? `M${x} 210 C${x} 230 ${box.x + box.w / 2} 226 ${box.x + box.w / 2} 246` : `M${x} 210 C${x} ${y - 40} ${x} ${y} ${edge} ${y}`, r.kw, r.color, !!r.back, fit);
+    lines += ehStretchedLink(i < 2 ? `M${x} 210 C${x} 230 ${box.x + box.w / 2} 226 ${box.x + box.w / 2} 246` : `M${x} 210 C${x} ${y - 40} ${x} ${y} ${edge} ${y}`, r.kw, r.color, !!r.back, fit);
     boxes.push(ehPortraitCard(width, box, r.icon, r.color, r.name, r.value, `<div class="fp-meta">${ehEsc(r.line)}</div>`));
   });
   const height = 246 + Math.ceil(all.length / 2) * 104;

@@ -337,7 +337,7 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
   const running = c => c.kw >= .02;
   for (const c of cons.filter(c => running(c) || c.kwh >= .05).sort((a,b) => (b.kwh || 0) - (a.kwh || 0))) p._loadOrder.add(c.key);
   const list = [...p._loadOrder].map(key => current.get(key)).filter(Boolean);
-  const toggle = list.length > 8 ? `<button type="button" class="ui-mode" data-loads-toggle aria-expanded="${!!p._showAllLoads}">${ehEsc(p._t(p._showAllLoads ? 'ui.compact' : 'all'))} (${list.length})</button>` : '';
+  const toggle = list.length > 8 ? `<button type="button" class="ui-mode" data-loads-toggle aria-expanded="${!!p._showAllLoads}">${ehEsc(p._showAllLoads ? p._t('ui.fewer_devices') : p._t('ui.all_devices', { n: list.length }))}</button>` : '';
   const active = list.slice(0, p._showAllLoads ? list.length : 8).map(main => {
     const [colour, icon] = ehOverviewBadge(main);
     const today = p._kwh(main.kwh);
@@ -349,8 +349,9 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
   }).join('');
   const produced = p._data.today?.pv_kwh;
   const batteryInk = L.battery_kw < -.05 ? EH_BLUE : EH_TEAL;
-  return `<div class="ui-flow">
-    <svg viewBox="0 0 360 224" preserveAspectRatio="none" fill="none" stroke-linecap="round" aria-hidden="true">
+  // Without solar, the drawing starts lower: no room is kept for the solar node.
+  return `<div class="ui-flow${p._data.home ? ' no-pv' : ''}">
+    <svg viewBox="${p._data.home ? '0 54 360 170' : '0 0 360 224'}" preserveAspectRatio="none" fill="none" stroke-linecap="round" aria-hidden="true">
       ${p._data.home ? '' : wire('M180 48 V134', pvHome, EH_AMBER)}
       ${fleet && pvBattery > 0 ? wire('M156 35 Q47 35 47 120', pvBattery, EH_TEAL) : ''}
       ${fleet ? wire('M175 130 H46', homeBattery, homeBattery < 0 ? EH_BLUE : EH_TEAL) : ''}
