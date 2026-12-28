@@ -310,7 +310,14 @@ export const ehStatistics = (p, chosen = p._stats?.answer?.kinds[0]) => {
   return `<div class="mc-history" data-history="${ehEsc(s.kind)}">${tools}${total}${ehStatChart(p, chosen.eur ? s : { ...s, eur: null }, w, st)}${ehStatDay(p, s, w, st)}${note}</div>`;
 };
 
-const ehCurrency = (p) => new Intl.NumberFormat(p._locale, { style: 'currency', currency: p._data.currency || 'EUR' }).formatToParts(0).find((x) => x.type === 'currency').value;
+const ehCurrency = (p) => {
+  const currency = p._data.currency || 'EUR';
+  try {
+    return new Intl.NumberFormat(p._locale, { style: 'currency', currency }).formatToParts(0).find((x) => x.type === 'currency')?.value || currency;
+  } catch (_err) {
+    return currency;
+  }
+};
 
 /** Asks for the days, again each hour and as soon as a new reading is published. */
 export const ehLoadStats = async (p) => {
@@ -324,7 +331,7 @@ export const ehLoadStats = async (p) => {
   } catch (err) {
     Object.assign(st, { error: err?.message || String(err), failed: p._data.generated, key: undefined });
   }
-  if (p._tab === 'meters') p._softRender();
+  if (p.isConnected !== false && p._tab === 'meters') p._softRender();
 };
 
 /** Asks the supplier's integration for its latest readings, then reads the days again. */
@@ -368,8 +375,9 @@ export const ehBindStats = (p, root) => {
         const st = ehSelectionFor(p,key);
         action(value,st,key);
         // The page was drawn again: the keyboard goes back to the same control.
-        const scope = key ? root.querySelector(`[data-history="${key}"]`) : root;
-        (scope?.querySelector(`[data-stat-${attr}="${value}"]`) || scope?.querySelector('[data-stat-span].on'))?.focus?.({ preventScroll: true });
+        const escSel = (v) => (globalThis.CSS?.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&'));
+        const scope = key ? root.querySelector(`[data-history="${escSel(key)}"]`) : root;
+        (scope?.querySelector(`[data-stat-${attr}="${escSel(value)}"]`) || scope?.querySelector('[data-stat-span].on'))?.focus?.({ preventScroll: true });
       };
       rcOn(el, 'click', act);
       if (attr === 'bar') rcOn(el, 'keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });

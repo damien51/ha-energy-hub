@@ -29,7 +29,18 @@ def degradation_yoy(pi: dict[int, float], reps: int = 300, seed: int = 0) -> Deg
     if not pi or max(pi) - min(pi) + 1 < MIN_DAYS:
         return None
     baseline = median(pi.values())
-    slopes = [(pi[d + 365] - v) / baseline * 100 for d, v in pi.items() if d + 365 in pi and baseline > 0]
+    if baseline <= 0:
+        return None
+    offsets = (0, *(s for k in range(1, 8) for s in (k, -k)))
+    slopes = []
+    for d, v in pi.items():
+        if d + 365 > max(pi):
+            continue
+        for off in offsets:
+            d2 = d + 365 + off
+            if d2 in pi and d2 > d:
+                slopes.append((pi[d2] - v) / baseline * 100 * 365.25 / (d2 - d))
+                break
     if len(slopes) < 180:
         return None
     rate = median(slopes)

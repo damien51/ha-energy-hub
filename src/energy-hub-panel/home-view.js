@@ -631,7 +631,8 @@ export const ehBindMeters = (p,root) => {
       const pick = () => {
         run(value);
         p._render();
-        root.querySelector(`[data-mc-${key}="${value}"]`)?.focus({preventScroll:true});
+        const escSel = (v) => (globalThis.CSS?.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&'));
+        root.querySelector(`[data-mc-${key}="${escSel(value)}"]`)?.focus({preventScroll:true});
       };
       rcOn(el, 'click',pick);
       if (key === 'day') rcOn(el, 'keydown', e => {

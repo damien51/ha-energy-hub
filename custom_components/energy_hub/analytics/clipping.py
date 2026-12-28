@@ -86,7 +86,10 @@ def clipping_day(
         if expected is None:
             continue
         for i in range(a, b + 1):
-            dt = (samples[i + 1][0] - samples[i][0]) if i + 1 < len(samples) else (samples[i][0] - samples[i - 1][0])
+            dt = min(
+                (samples[i + 1][0] - samples[i][0]) if i + 1 < len(samples) else (samples[i][0] - samples[i - 1][0]),
+                600.0,
+            )
             result.lost_kwh += max(expected[i] - samples[i][1], 0.0) * dt / 3600
     return result
 

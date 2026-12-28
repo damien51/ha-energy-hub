@@ -16,6 +16,8 @@ from .analytics.programmes import assign as assign_programme
 from .analytics.usages import SMALL_DRAW_LITRES, STEAMY, SURE, USUAL, Cycle, Draw, Learned, classify
 
 DAY = 86400
+MAX_EVENTS = 10_000
+MAX_COUNT_DAYS = 800
 # Two uses of the hob or the oven closer than this are the same meal.
 SAME_MEAL_SECONDS = 2700
 # A run seen now and then without ever becoming an appliance is forgotten.
@@ -97,6 +99,8 @@ class Journal:
         event = {"id": self._id(), "kind": kind, "start": round(start), "end": round(end)}
         event |= {k: v for k, v in values.items() if v is not None}
         self.events.append(event)
+        if len(self.events) > MAX_EVENTS:
+            del self.events[:-MAX_EVENTS]
         return event
 
     def add_cycle(
@@ -137,12 +141,15 @@ class Journal:
         meal = next((e for e in reversed(self.events[-10:]) if e["kind"] == "meal"), None)
         near = meal and cycle.start - meal["end"] < SAME_MEAL_SECONDS and meal["start"] - cycle.end < SAME_MEAL_SECONDS
         if not near:
-            self.add("meal", cycle.start, cycle.end, name=name, kwh=_r(cycle.kwh, 2), eur=eur)
+            self.add("meal", cycle.start, cycle.end, name=name, kwh=_r(cycle.kwh, 2), eur=eur, keys=[key])
             return
         meal["start"], meal["end"] = min(meal["start"], round(cycle.start)), max(meal["end"], round(cycle.end))
         meal["kwh"], meal["eur"] = _r(meal["kwh"] + cycle.kwh, 2), _r(meal["eur"] + eur)
         if name not in meal["name"].split(", "):
             meal["name"] += f", {name}"
+        keys = meal.setdefault("keys", [])
+        if key not in keys:
+            keys.append(key)
 
     def add_draw(
         self,
@@ -159,6 +166,9 @@ class Journal:
             row[0] += 1
             row[1] = round(row[1] + draw.litres, 1)
             row[2] = round(row[2] + (eur or 0.0), 4)
+            if len(self.counts) > MAX_COUNT_DAYS:
+                for old_day in sorted(self.counts)[:-MAX_COUNT_DAYS]:
+                    del self.counts[old_day]
             return
         self.add(
             kind,

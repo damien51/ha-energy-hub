@@ -56,16 +56,23 @@ def _hours(attributes: dict[str, Any]) -> list[int | None] | None:
 
 def _moment(value: Any) -> datetime | None:
     if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=dt_util.get_default_time_zone())
         return dt_util.as_local(value)
     parsed = dt_util.parse_datetime(str(value)) if value else None
-    return dt_util.as_local(parsed) if parsed else None
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+    return dt_util.as_local(parsed)
 
 
 def ecowatt_days(states: list[State], now: datetime) -> dict[str, dict[str, Any]]:
     """``{ISO date: {"level": n, "hours": [24 levels] | None}}`` of the days the entities know."""
     days: dict[str, dict[str, Any]] = {}
     events = []
-    for position, state in enumerate(states):
+    sensor_pos = 0
+    for state in states:
         attributes = dict(state.attributes)
         if state.domain == "calendar":
             events.append((_moment(attributes.get("start_time")), _moment(attributes.get("end_time"))))
@@ -85,7 +92,8 @@ def ecowatt_days(states: list[State], now: datetime) -> dict[str, dict[str, Any]
         elif m := DAY_SUFFIX.search(state.entity_id):
             day = now.date() + timedelta(days=int(m.group(1)))
         elif state.entity_id.startswith("sensor.") and "now" not in state.entity_id:
-            day = now.date() + timedelta(days=position)
+            day = now.date() + timedelta(days=sensor_pos)
+            sensor_pos += 1
         else:
             continue
         days.setdefault(day.isoformat(), {"level": level, "hours": hours})

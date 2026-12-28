@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from functools import partial
 from typing import Any
@@ -13,6 +14,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from . import views
+from .analytics.clearsky import default_azimuth
 from .analytics.simulate import MIN_DAYS, Day, Result, clearness, shapes, simulate, whole_year
 from .config import HubConfig
 from .const import DOMAIN
@@ -117,7 +119,11 @@ def run(
             "after": _r(after.eur),
             "saving": _r(before.eur - after.eur),
             "production": _r(after.production),
-            "used": _r(min((after.production - after.sold + same.sold) / after.production, 1.0), 3) if kwp else None,
+            "used": (
+                _r(min((after.production - after.sold + same.sold) / after.production, 1.0), 3)
+                if kwp and after.production > 0
+                else None
+            ),
             "autonomy": _r(covered, 3),
             "gains": [
                 {"kind": "direct", "kwh": _r(after.direct), "eur": _r(after.direct_eur)},
@@ -137,7 +143,7 @@ def run(
         vol.Optional("battery_kwh", default=0): vol.All(vol.Coerce(float), vol.Range(min=0, max=60)),
         vol.Optional("offer"): vol.Any(None, str),
         vol.Optional("tilt", default=TILT): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
-        vol.Optional("azimuth", default=AZIMUTH): vol.All(vol.Coerce(float), vol.Range(min=0, max=360)),
+        vol.Optional("azimuth"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=360))),
     }
 )
 @websocket_api.async_response
@@ -150,22 +156,29 @@ async def ws_simulate(hass: HomeAssistant, connection: websocket_api.ActiveConne
         return
     coordinator = entry.runtime_data
     _check_read(connection, coordinator)
-    result = await hass.async_add_executor_job(
-        partial(
-            run,
-            coordinator.history,
-            coordinator.cfg,
-            coordinator.installation,
-            dt_util.now(),
-            hass.config.latitude,
-            hass.config.longitude,
-            kwp=msg["kwp"],
-            battery_kwh=msg["battery_kwh"],
-            offer_key=msg.get("offer"),
-            tilt=msg["tilt"],
-            azimuth=msg["azimuth"],
+    lock = coordinator._simulate_lock
+    if lock.locked():
+        connection.send_error(msg["id"], "in_progress", "A simulation is already running")
+        return
+    async with lock:
+        # Shallow-copy days dict so concurrent event-loop history mutations cannot raise RuntimeError.
+        history_copy = replace(coordinator.history, days=dict(coordinator.history.days))
+        result = await hass.async_add_executor_job(
+            partial(
+                run,
+                history_copy,
+                coordinator.cfg,
+                coordinator.installation,
+                dt_util.now(),
+                hass.config.latitude,
+                hass.config.longitude,
+                kwp=msg["kwp"],
+                battery_kwh=msg["battery_kwh"],
+                offer_key=msg.get("offer"),
+                tilt=msg["tilt"],
+                azimuth=(msg["azimuth"] if msg.get("azimuth") is not None else default_azimuth(hass.config.latitude)),
+            )
         )
-    )
     connection.send_result(msg["id"], result)
 
 

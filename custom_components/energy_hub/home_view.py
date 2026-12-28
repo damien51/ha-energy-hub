@@ -120,8 +120,13 @@ def _tariff(
     def coming(band: dict[str, Any] | None) -> dict[str, Any] | None:
         if band is None:
             return None
-        at = midnight + timedelta(minutes=band["at"])
-        return {"at": at.isoformat(), "price": band["price"], "off": band["off"], "minutes": band["at"] - minute}
+        at = datetime.fromtimestamp(midnight.timestamp() + band["at"] * 60, now.tzinfo)
+        return {
+            "at": at.isoformat(),
+            "price": band["price"],
+            "off": band["off"],
+            "minutes": round((at.timestamp() - now.timestamp()) / 60),
+        }
 
     out.update(
         {

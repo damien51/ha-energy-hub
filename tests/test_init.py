@@ -109,6 +109,7 @@ async def test_entities_can_be_chosen_in_the_options(hass: HomeAssistant) -> Non
         "grid_power": ["sensor.solaire_zigbee_power"],
         "pv_power": ["sensor.pv_a", "sensor.pv_b"],
     }
+    await hass.async_block_till_done()
 
 
 async def test_the_installation_can_be_declared_in_the_options(hass: HomeAssistant) -> None:
@@ -135,6 +136,7 @@ async def test_the_installation_can_be_declared_in_the_options(hass: HomeAssista
     )
     panels = result["data"][CONF_PANELS]
     assert (panels[0]["name"], panels[0]["count_in_total"]) == ("Garage", False)
+    await hass.async_block_till_done()
 
 
 async def test_an_invalid_installation_box_is_shown_again(hass: HomeAssistant) -> None:

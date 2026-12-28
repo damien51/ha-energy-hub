@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from homeassistant.const import UnitOfEnergy, UnitOfPower, UnitOfVolume
+from homeassistant.const import UnitOfApparentPower, UnitOfEnergy, UnitOfPower, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import EnergyConverter, VolumeConverter
@@ -30,11 +30,13 @@ _LOGGER = logging.getLogger(__name__)
 
 # The volumes read live as m³ (litres converted).
 VOLUME_FACTORS = {"L": 0.001, "m³": 1.0}
-UNITS = {
+UNITS: dict[str, str] = {
     "energy": UnitOfEnergy.KILO_WATT_HOUR,
     "power": UnitOfPower.KILO_WATT,
     "volume": UnitOfVolume.CUBIC_METERS,
 }
+if (kva := getattr(UnitOfApparentPower, "KILO_VOLT_AMPERE", None)) is not None:
+    UNITS["apparent_power"] = kva
 
 
 def rebuild_start(cfg: HubConfig, today: date) -> date:
@@ -190,8 +192,13 @@ async def async_rebuild(hass: HomeAssistant, history: History, inst: Installatio
             """The contract's price of that hour (the mean of its two half hours); None: the flat price."""
             if offer is None:
                 return None
+            day_key = local.date().isoformat()
+            prev_key = (local.date() - timedelta(days=1)).isoformat()
+            colors = {k: c for k in (day_key, prev_key) if (c := (history.days.get(k) or {}).get("color"))} or None
             minute = local.hour * 60
-            return (offer.slot_price(local.date(), minute) + offer.slot_price(local.date(), minute + 30)) / 2
+            return (
+                offer.slot_price(local.date(), minute, colors) + offer.slot_price(local.date(), minute + 30, colors)
+            ) / 2
 
         hours = hours_from_statistics(
             ids,
@@ -283,7 +290,7 @@ def first_days(history: History, inst: Installation) -> dict[str, str]:
     out = {}
     for kind in ("water", "gas"):
         known = [k for k, day in history.days.items() if day.get(kind) is not None]
-        if known := [*known, *history.meter_days.get(kind, {})]:
+        if known := [*known, *history.meter_days.get(kind, {}), *history.meter_gaps.get(kind, {})]:
             out[kind] = min(known)
     return out
 

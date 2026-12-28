@@ -49,4 +49,6 @@ def days_to_threshold(daily_spread_mv: list[float], threshold_mv: float = DEFAUL
     if slope <= 0.05:
         return None
     today = intercept + slope * (len(daily_spread_mv) - 1)
-    return max((threshold_mv - today) / slope, 0.0)
+    if today >= threshold_mv:
+        return None
+    return (threshold_mv - today) / slope

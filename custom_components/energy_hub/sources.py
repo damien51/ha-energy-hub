@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -76,13 +77,23 @@ def _supplier_spec(raw: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_BUILTIN_PROFILES_CACHE: dict[Path, list[Profile]] = {}
+
+
 def load_profiles(directory: Path = PROFILES_DIR, user_directory: Path | None = None) -> list[Profile]:
     """Every profile of the integration, then the user's (blocking: run in the executor).
 
     The user's profiles (``/config/energy_hub/profiles/*.yaml``) survive the updates of the integration; one
     named like a built-in profile replaces it. A user profile that cannot be read is skipped with a warning.
     """
-    profiles = {p.key: p for p in _read_profiles(directory, strict=True)}
+    if directory == PROFILES_DIR and directory in _BUILTIN_PROFILES_CACHE:
+        builtin = _BUILTIN_PROFILES_CACHE[directory]
+    else:
+        builtin = _read_profiles(directory, strict=True)
+        if directory == PROFILES_DIR:
+            _BUILTIN_PROFILES_CACHE[directory] = builtin
+    profiles = {p.key: p for p in builtin}
     if user_directory is not None and user_directory.is_dir():
         for profile in _read_profiles(user_directory, strict=False):
             profiles[profile.key] = profile
@@ -102,7 +113,9 @@ def _read_profiles(directory: Path, strict: bool) -> list[Profile]:
 
 
 def _profile(path: Path) -> Profile:
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw = yaml.load(path.read_text(encoding="utf-8"), Loader=_YAML_LOADER)
+    if not isinstance(raw, dict) or not isinstance(raw.get("name"), str) or not isinstance(raw.get("platform"), str):
+        raise TypeError("profile must define string 'name' and 'platform'")
     return Profile(
         key=path.stem,
         name=raw["name"],
@@ -367,12 +380,18 @@ class Installation:
         return {e for s in self.suppliers.values() for e in s.entities.values()}
 
 
-def _first(patterns: list[re.Pattern], object_ids: dict[str, str]) -> str | None:
+def _first(
+    patterns: list[re.Pattern], object_ids: dict[str, str], restored: set[str] | frozenset[str] = ()
+) -> str | None:
+    fallback: str | None = None
     for pattern in patterns:
         for object_id, entity_id in sorted(object_ids.items()):
             if pattern.search(object_id):
-                return entity_id
-    return None
+                if entity_id not in restored:
+                    return entity_id
+                if fallback is None:
+                    fallback = entity_id
+    return fallback
 
 
 def _all(patterns: list[re.Pattern], object_ids: dict[str, str]) -> dict[str, str]:
@@ -404,7 +423,11 @@ def _object_ids(entries: list[er.RegistryEntry]) -> dict[str, str]:
 
 
 def _apply_profile(
-    profile: Profile, entries: list[er.RegistryEntry], devices: dr.DeviceRegistry, inst: Installation
+    profile: Profile,
+    entries: list[er.RegistryEntry],
+    devices: dr.DeviceRegistry,
+    inst: Installation,
+    restored: set[str] | frozenset[str] = (),
 ) -> SourceInfo | None:
     if profile.match_device:
         kept = []
@@ -422,37 +445,77 @@ def _apply_profile(
     unique_ids = (
         {str(e.unique_id): e.entity_id for e in entries if e.domain == "sensor"} if profile.by_unique_id else {}
     )
+    by_device: dict[str, list[er.RegistryEntry]] = {}
+    for entry in entries:
+        by_device.setdefault(entry.device_id or "", []).append(entry)
     used: list[str] = []
     # An integration reading the same inverter another way is already there: nothing of this one adds up on top.
     same_hardware = any(s.key in profile.same_hardware for s in inst.sources)
     for role, patterns in profile.roles.items():
-        entity_id = _first(patterns, object_ids) or _first(patterns, unique_ids)
-        if not entity_id:
-            continue
-        if role not in inst.roles:
-            inst.roles[role] = entity_id
-            used.append(entity_id)
-        elif role in MULTI_ROLES and entity_id not in role_entities(inst, role) and not same_hardware:
-            # A second source for an added-up role (two PV arrays, two inverters): the coordinator sums the two —
-            # unless an integration reading the same inverter another way is already there (it would count twice).
-            inst.alternatives.setdefault(role, []).append(entity_id)
-            used.append(entity_id)
+        if role in MULTI_ROLES and len(by_device) > 1 and not same_hardware:
+            matches = []
+            for dev_id in sorted(by_device):
+                dev_objs = _object_ids(by_device[dev_id])
+                dev_uids = (
+                    {str(e.unique_id): e.entity_id for e in by_device[dev_id] if e.domain == "sensor"}
+                    if profile.by_unique_id
+                    else {}
+                )
+                eid = _first(patterns, dev_objs, restored) or _first(patterns, dev_uids, restored)
+                if eid and eid not in matches:
+                    matches.append(eid)
+            if not matches:
+                continue
+        else:
+            entity_id = _first(patterns, object_ids, restored) or _first(patterns, unique_ids, restored)
+            if not entity_id:
+                continue
+            matches = [entity_id]
+        for entity_id in matches:
+            if role not in inst.roles or (inst.roles[role] in restored and entity_id not in restored):
+                inst.roles[role] = entity_id
+                used.append(entity_id)
+            elif role in MULTI_ROLES and entity_id not in role_entities(inst, role) and not same_hardware:
+                # A second source for an added-up role (two PV arrays, two inverters): the coordinator sums the two —
+                # unless an integration reading the same inverter another way is already there (it would count twice).
+                inst.alternatives.setdefault(role, []).append(entity_id)
+                used.append(entity_id)
     for sign_role, sign in profile.signs.items():
         inst.signs.setdefault(sign_role, sign)
     # Its strings and panels are the ones already detected (the same MPPT inputs, the same optimizers): skipped.
-    strings = [] if same_hardware else _units(profile.strings, object_ids, "String", system=profile.name)
-    units = [] if same_hardware else _units(profile.units, object_ids, "Panel", system=profile.name)
+    strings: list[UnitSource] = []
+    units: list[UnitSource] = []
+    if not same_hardware:
+        if len(by_device) > 1:
+            for dev_id in sorted(by_device):
+                dev_objs = _object_ids(by_device[dev_id])
+                dev = devices.async_get(dev_id) if dev_id else None
+                dev_name = (dev.name_by_user or dev.name) if dev else ""
+                dev_strings = _units(profile.strings, dev_objs, "String", system=profile.name)
+                dev_units = _units(profile.units, dev_objs, "Panel", system=profile.name)
+                strings.extend((dev_name, u) for u in dev_strings)  # type: ignore[arg-type]
+                units.extend((dev_name, u) for u in dev_units)  # type: ignore[arg-type]
+            for bucket in (strings, units):
+                seen_names: dict[str, int] = {}
+                for _dn, u in bucket:  # type: ignore[misc]
+                    seen_names[u.name] = seen_names.get(u.name, 0) + 1
+                renamed = []
+                for dn, u in bucket:  # type: ignore[misc]
+                    if seen_names[u.name] > 1 and dn:
+                        u.name = f"{dn} {u.name}"
+                    renamed.append(u)
+                bucket[:] = renamed
+        else:
+            strings = _units(profile.strings, object_ids, "String", system=profile.name)
+            units = _units(profile.units, object_ids, "Panel", system=profile.name)
     inst.strings.extend(strings)
     inst.units.extend(units)
     used += [e for u in [*strings, *units] for e in (u.power, u.voltage, u.current) if e]
 
     if profile.battery:
-        by_device: dict[str, list[er.RegistryEntry]] = {}
-        for entry in entries:
-            by_device.setdefault(entry.device_id or "", []).append(entry)
         for index, (device_id, device_entries) in enumerate(sorted(by_device.items())):
             ids = _object_ids(device_entries)
-            soc = _first(profile.battery.get("soc", []), ids)
+            soc = _first(profile.battery.get("soc", []), ids, restored)
             if not soc:
                 continue
             device = devices.async_get(device_id) if device_id else None
@@ -528,14 +591,18 @@ def _from_energy_prefs(prefs: dict[str, Any] | None, inst: Installation, hass: H
                 inst.roles.setdefault("pv_power", source["stat_rate"])
         elif kind == "grid":
             # One tariff per flow (Home Assistant before the grid became a single source), or the source itself.
-            if flows := source.get("flow_from"):
-                inst.roles.setdefault("grid_import_energy", flows[0]["stat_energy_from"])
-            elif _is_sensor(source.get("stat_energy_from")):
-                inst.roles.setdefault("grid_import_energy", source["stat_energy_from"])
-            if flows := source.get("flow_to"):
-                inst.roles.setdefault("grid_export_energy", flows[0]["stat_energy_to"])
-            elif _is_sensor(source.get("stat_energy_to")):
-                inst.roles.setdefault("grid_export_energy", source["stat_energy_to"])
+            for flow_key, field_key, role in (
+                ("flow_from", "stat_energy_from", "grid_import_energy"),
+                ("flow_to", "stat_energy_to", "grid_export_energy"),
+            ):
+                entries_list = [f[field_key] for f in (source.get(flow_key) or []) if f.get(field_key)]
+                if not entries_list and _is_sensor(source.get(field_key)):
+                    entries_list = [source[field_key]]
+                for eid in entries_list:
+                    if role not in inst.roles:
+                        inst.roles[role] = eid
+                    elif eid not in role_entities(inst, role):
+                        inst.alternatives.setdefault(role, []).append(eid)
             for power in source.get("power") or [source]:
                 if power.get("stat_rate"):
                     inst.roles.setdefault("grid_power", power["stat_rate"])
@@ -692,6 +759,8 @@ def _apply_yaml(
         inst.roles[role] = primary
         if extra := [e for e in ids if e != primary]:
             inst.alternatives[role] = extra
+        else:
+            inst.alternatives.pop(role, None)
         # The user's meters replace every meter of the Energy dashboard.
         kind = role.removesuffix("_meter")
         inst.more_meters.pop(kind, None)
@@ -712,9 +781,15 @@ def _apply_yaml(
     inst.roles = {r: e for r, e in inst.roles.items() if e not in inst.excluded}
     inst.alternatives = {role: [e for e in ids if e not in inst.excluded] for role, ids in inst.alternatives.items()}
     inst.alternatives = {role: ids for role, ids in inst.alternatives.items() if ids}
+    for role in list(inst.alternatives):
+        if role not in inst.roles and inst.alternatives[role]:
+            inst.roles[role] = inst.alternatives[role].pop(0)
+            if not inst.alternatives[role]:
+                del inst.alternatives[role]
+    inst.solar_energy = [e for e in inst.solar_energy if e not in inst.excluded]
     inst.more_meters = {k: [e for e in ids if e not in inst.excluded] for k, ids in inst.more_meters.items()}
-    inst.strings = [u for u in inst.strings if (u.power or u.voltage) not in inst.excluded]
-    inst.units = [u for u in inst.units if u.power not in inst.excluded]
+    inst.strings = [u for u in inst.strings if not ({u.power, u.voltage, u.current} - {None}) & set(inst.excluded)]
+    inst.units = [u for u in inst.units if not ({u.power, u.voltage, u.current} - {None}) & set(inst.excluded)]
     inst.batteries = [b for b in inst.batteries if b.soc not in inst.excluded]
     inst.consumers = [c for c in inst.consumers if not {c.power, c.energy} & set(inst.excluded)]
 
@@ -999,9 +1074,14 @@ def discover(
     by_platform: dict[str, list[er.RegistryEntry]] = {}
     for entry in entries:
         by_platform.setdefault(entry.platform, []).append(entry)
+    restored = {
+        s.entity_id
+        for s in hass.states.async_all()
+        if s.state == STATE_UNAVAILABLE and s.attributes.get("restored") is True
+    }
     for profile in profiles:
         if profile.platform in by_platform:
-            info = _apply_profile(profile, by_platform[profile.platform], dev_reg, inst)
+            info = _apply_profile(profile, by_platform[profile.platform], dev_reg, inst, restored)
             if info:
                 inst.sources.append(info)
     _distinct_names(inst.strings)

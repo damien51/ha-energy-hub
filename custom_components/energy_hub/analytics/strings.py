@@ -61,7 +61,8 @@ class DeclaredUnit:
     def bucket(self) -> str:
         """The orientation group: units of the same group are compared with each other for mismatch."""
         tilt, azimuth = self.orientation
-        return f"{round(tilt / ORIENTATION_STEP)}/{round(azimuth / ORIENTATION_STEP)}"
+        steps = round(360 / ORIENTATION_STEP)
+        return f"{round(tilt / ORIENTATION_STEP)}/{round((azimuth % 360) / ORIENTATION_STEP) % steps}"
 
     def plane(self, kwp: float) -> Plane:
         tilt, azimuth = self.orientation
@@ -221,7 +222,6 @@ def unit_losses(
     shading: list[tuple[str | None, Any]] | None = None,
     today_clipping: float = 0.0,
     soiling_days: int = SOILING_DAYS,
-    degradation_days: int = 730,
 ) -> dict[str, UnitLoss]:
     """Each declared unit's own losses, from its own clear-sky expectation.
 
@@ -240,11 +240,9 @@ def unit_losses(
             if record is None:
                 continue
             actual = _num(record.get(unit.kind, {}).get(unit.name)) or 0.0
-            if actual <= 0:
-                continue
             expected = unit_expected(day, unit, shares.get(unit.name, 0.0), installed, record, latitude, longitude, tz)
-            if expected > 0:
-                rows.append((day, actual, expected, rain))
+            if expected > 0 and (actual > 0 or expected >= 0.5):
+                rows.append((day, max(actual, 0.0), expected, rain))
         series[unit.name] = rows
     scores = _peer_scores(series, units)
     record = days.get(today.isoformat())
@@ -268,7 +266,7 @@ def unit_losses(
             if len(rows) >= soiling_days and modelled > 0
             else None
         )
-        degr = degradation_yoy({r[0].toordinal(): r[1] / r[2] for r in rows}) if len(rows) >= degradation_days else None
+        degr = degradation_yoy({r[0].toordinal(): r[1] / r[2] for r in rows}) if rows else None
         shaded = sum(w.kwh_per_day for name, w in shading or [] if name == unit.name)
         out[unit.name] = UnitLoss(
             name=unit.name,

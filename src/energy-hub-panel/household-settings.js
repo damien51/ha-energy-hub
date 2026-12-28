@@ -24,7 +24,7 @@ const ehTyped = (p, key) => {
   const text = String(ehHomeField(p, key)).trim().replace(/\s/g, '').replace(',', '.');
   if (!text) return null;
   const v = Number(text);
-  if (!(v >= 0)) throw new Error(p._t('hs.not_number', { v: ehHomeField(p, key) }));
+  if (!Number.isFinite(v) || v < 0) throw new Error(p._t('hs.not_number', { v: ehHomeField(p, key) }));
   return v;
 };
 
@@ -129,7 +129,15 @@ export const ehBindHousehold = (p, root) => {
   }
   for (const el of root.querySelectorAll('[data-home-save]')) {
     rcOn(el, 'click', () => p._saveSetting(el, async () => p._hass.callWS({ type: 'energy_hub/set_household', ...ehHomeMessage(p, el.dataset.homeSave) }), () => {
-      p._homeDraft = null;
+      if (!p._homeDraft) return;
+      const box = el.dataset.homeSave;
+      const next = { ...p._homeDraft };
+      for (const k of Object.keys(next)) {
+        if (k.startsWith(`${box}.`) || (box === 'water' && k === 'occupants') || (box === 'budget' && k === 'billing_start_day')) {
+          delete next[k];
+        }
+      }
+      p._homeDraft = Object.keys(next).length ? next : null;
     }));
   }
   for (const el of root.querySelectorAll('[data-mute]')) {

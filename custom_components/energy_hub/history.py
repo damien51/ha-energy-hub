@@ -7,6 +7,7 @@ degradation, shading, string mismatch, battery health). Everything is plain JSON
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
@@ -283,21 +284,23 @@ class History:
 
     # ---- persistence
     def to_json(self) -> dict[str, Any]:
-        return {
-            "buckets": self.buckets,
-            "days": self.days,
-            "bins": self.bins,
-            "unit_bins": self.unit_bins,
-            "energy_left": self.energy_left,
-            "energy_left_kinds": self.energy_left_kinds,
-            "rebuilt": self.rebuilt,
-            "indexes": self.indexes,
-            "meter_days": self.meter_days,
-            "meter_costs": self.meter_costs,
-            "indexes_at": self.indexes_at,
-            "meter_gaps": self.meter_gaps,
-            "told": self.told,
-        }
+        return copy.deepcopy(
+            {
+                "buckets": self.buckets,
+                "days": self.days,
+                "bins": self.bins,
+                "unit_bins": self.unit_bins,
+                "energy_left": self.energy_left,
+                "energy_left_kinds": self.energy_left_kinds,
+                "rebuilt": self.rebuilt,
+                "indexes": self.indexes,
+                "meter_days": self.meter_days,
+                "meter_costs": self.meter_costs,
+                "indexes_at": self.indexes_at,
+                "meter_gaps": self.meter_gaps,
+                "told": self.told,
+            }
+        )
 
     @classmethod
     def from_json(cls, data: dict[str, Any] | None) -> History:
@@ -327,6 +330,7 @@ class History:
         The days are swapped in as a new dict: the snapshot, built in a worker thread, may be reading the old one.
         """
         days = dict(self.days)
+        new_gaps = {kind: dict(gaps) for kind, gaps in self.meter_gaps.items()}
         written = 0
         for key, record in records.items():
             current = days.get(key)
@@ -338,11 +342,12 @@ class History:
                     days[key] = {**current, **missing}
                 continue
             days[key] = record
-            for kind, gaps in self.meter_gaps.items():
+            for kind, gaps in new_gaps.items():
                 if kind in record:
                     # The recorder knows better than a share.
                     gaps.pop(key, None)
             written += 1
+        self.meter_gaps = new_gaps
         keys = sorted(days)
         for key in keys[:-DAYS_KEPT]:
             del days[key]
@@ -418,12 +423,13 @@ class History:
             export_price = last.export_price if last.export_price is not None else reading.export_price
             grid = _avg(last.grid_kw, reading.grid_kw)
             if grid is not None:
+                begin = datetime.fromtimestamp(last.t, local.tzinfo)
+                slot_record = self.day(begin.date()) if begin.date() != local.date() else record
                 record["import" if grid > 0 else "export"] += abs(grid) * h
-                slots = record.setdefault("imp48", [0.0] * 48)
+                slots = slot_record.setdefault("imp48", [0.0] * 48)
                 if grid < 0:
                     # Only for the homes that sell: what a battery would have kept.
-                    slots = record.setdefault("exp48", [0.0] * 48)
-                begin = local - timedelta(seconds=dt)
+                    slots = slot_record.setdefault("exp48", [0.0] * 48)
                 slots[(begin.hour * 60 + begin.minute) // 30] += abs(grid) * h
             load = _avg(last.load_kw, reading.load_kw)
             if load is not None:
@@ -506,6 +512,8 @@ class History:
         values = [(kind, kind, value) for kind, (value, _unit) in reading.meters.items() if kind != "electricity"]
         values += [(kind, f"{kind}:{entity_id}", value) for (kind, entity_id), value in reading.more_meters.items()]
         for kind, name, value in values:
+            if value < 0:
+                continue
             last = self.indexes.get(name)
             before = self.indexes.get(f"{name}_before")
             self.indexes[name] = value
@@ -522,7 +530,7 @@ class History:
                 used = value - last
             away = used > 0 and self._share(kind, used, at, local)
             record[kind] = record.get(kind, 0.0) + (0.0 if away else used)
-            if reading.more_meters:
+            if reading.more_meters and not away:
                 # Each meter apart, by its entity ("": the main one), for a home that has several.
                 apart = record.setdefault("by_meter", {}).setdefault(kind, {})
                 entity = name.partition(":")[2]

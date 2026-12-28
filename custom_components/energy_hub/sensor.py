@@ -69,7 +69,7 @@ def _meter_sensors(kind: str, icon: str) -> tuple[HubSensorDescription, ...]:
             key=f"{kind}_{key}",
             translation_key=f"{kind}_{key}",
             device_class=SensorDeviceClass.MONETARY,
-            state_class=SensorStateClass.TOTAL,
+            state_class=None if "forecast" in key else SensorStateClass.TOTAL,
             icon="mdi:cash",
             value=lambda d: _utility(kind, d).get(field),
             exists=lambda d: _utility(kind, d).get(field) is not None,
@@ -80,7 +80,7 @@ def _meter_sensors(kind: str, icon: str) -> tuple[HubSensorDescription, ...]:
         HubSensorDescription(
             key=f"{kind}_today",
             translation_key=f"{kind}_today",
-            state_class=SensorStateClass.TOTAL,
+            state_class=SensorStateClass.TOTAL_INCREASING,
             icon=icon,
             value=lambda d: _utility(kind, d).get("today"),
             attrs=lambda d: {k: v for k, v in _utility(kind, d).items() if k in ("month", "projected", "last_year")},
@@ -114,7 +114,7 @@ SENSORS: tuple[HubSensorDescription, ...] = (
         translation_key="pv_energy_today",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        state_class=SensorStateClass.TOTAL,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value=lambda d: d["today"]["pv_kwh"],
     ),
     HubSensorDescription(
@@ -150,7 +150,7 @@ SENSORS: tuple[HubSensorDescription, ...] = (
         translation_key="clipping_today",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        state_class=SensorStateClass.TOTAL,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         icon="mdi:chart-bell-curve",
         value=lambda d: d["losses"]["today"]["clipping"],
     ),
@@ -210,7 +210,12 @@ SENSORS: tuple[HubSensorDescription, ...] = (
     ),
     _outlook("next_offpeak", device_class=SensorDeviceClass.TIMESTAMP, icon="mdi:clock-start"),
     *(
-        _outlook(key, unit=_currency, device_class=SensorDeviceClass.MONETARY, state_class=SensorStateClass.TOTAL)
+        _outlook(
+            key,
+            unit=_currency,
+            device_class=SensorDeviceClass.MONETARY,
+            state_class=None if key == "month_forecast" else SensorStateClass.TOTAL,
+        )
         for key in ("cost_today", "month_cost", "month_forecast")
     ),
     _outlook(
@@ -271,7 +276,7 @@ SENSORS: tuple[HubSensorDescription, ...] = (
         key="total_month_forecast",
         translation_key="total_month_forecast",
         device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL,
+        state_class=None,
         icon="mdi:cash-multiple",
         value=lambda d: (d["utilities"]["total"] or {}).get("projected_eur"),
         exists=lambda d: bool(d["utilities"]["total"]),
@@ -339,12 +344,38 @@ class HubSensor(CoordinatorEntity[EnergyHubCoordinator], SensorEntity):
         return super().native_unit_of_measurement
 
     @property
+    def last_reset(self) -> datetime | None:
+        if self.entity_description.state_class is not SensorStateClass.TOTAL or self.coordinator.data is None:
+            return None
+        gen = self.coordinator.data.get("generated")
+        if not isinstance(gen, str):
+            return None
+        try:
+            now = datetime.fromisoformat(gen)
+        except ValueError:
+            return None
+        key = self.entity_description.key
+        if "month" in key:
+            bill = self.coordinator.data.get("billing")
+            if isinstance(bill, dict) and isinstance(bill.get("first"), str):
+                try:
+                    first = date.fromisoformat(bill["first"])
+                except ValueError:
+                    pass
+                else:
+                    return datetime(first.year, first.month, first.day, tzinfo=now.tzinfo)
+            return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    @property
     def native_value(self) -> Any:
         if self.coordinator.data is None:
             return None
         value = self.entity_description.value(self.coordinator.data)
         if value is not None and self.device_class is SensorDeviceClass.TIMESTAMP:
             return datetime.fromisoformat(value)
+        if isinstance(value, float) and value == 0.0:
+            return 0.0
         return value
 
     @property

@@ -204,7 +204,7 @@ def expected_mix(day: date, kind: str) -> dict[str, float]:
         return {"ejp": 0.2, "normal": 0.8} if winter and not is_weekend(day) else {"normal": 1.0}
     if day.weekday() == 6:
         return {"blue": 1.0}
-    if winter and day.weekday() < 5:
+    if winter and not is_weekend(day):
         return {"red": 0.2, "white": 0.25, "blue": 0.55}
     if winter:
         return {"white": 0.2, "blue": 0.8}
@@ -376,5 +376,5 @@ def compare(
         energy *= scale
         sub = offer.subscription
         out.append(Comparison(offer.key, offer.name, offer.regulated, offer.custom, energy, sub, energy + (sub or 0.0)))
-    out.sort(key=lambda c: c.total_eur)
+    out.sort(key=lambda c: (c.subscription_eur is None, c.total_eur))
     return out, scale

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from datetime import date
 from typing import Any
 
 from homeassistant.const import UnitOfSpeed, UnitOfTemperature
 from homeassistant.core import HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import SpeedConverter, TemperatureConverter
 
@@ -20,9 +22,17 @@ TIMEOUT = 15
 
 
 def _value(value: Any, unit: str | None, to: str, converter: Any) -> float | None:
-    if not isinstance(value, int | float):
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         return None
-    return converter.convert(value, unit, to) if unit and unit != to else float(value)
+    if unit and unit != to:
+        valid = getattr(converter, "VALID_UNITS", None)
+        if valid is not None and unit not in valid:
+            return None
+        try:
+            return converter.convert(value, unit, to)
+        except (HomeAssistantError, ValueError):
+            return None
+    return float(value)
 
 
 def _wind(value: Any, attrs: dict[str, Any]) -> float | None:
@@ -47,15 +57,23 @@ def read_forecast(rows: list[dict[str, Any]], attrs: dict[str, Any]) -> dict[dat
     out = {}
     unit = attrs.get("temperature_unit")
     for row in rows:
-        at = dt_util.parse_datetime(str(row.get("datetime", "")))
+        raw_dt = str(row.get("datetime", ""))
+        at = dt_util.parse_datetime(raw_dt)
+        if at is None and (d := dt_util.parse_date(raw_dt)) is not None:
+            day = d
+        elif at is not None:
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=dt_util.get_default_time_zone())
+            day = dt_util.as_local(at).date()
+        else:
+            continue
         high, low = (
             _value(row.get(key), unit, UnitOfTemperature.CELSIUS, TemperatureConverter)
             for key in ("temperature", "templow")
         )
         # A day without its lowest would be taken for a warm one.
-        if at is None or high is None or low is None:
+        if high is None or low is None:
             continue
-        day = dt_util.as_local(at).date()
         out[day] = Weather((high + low) / 2, _wind(row.get("wind_speed"), attrs), _sun(row, row.get("condition")))
     return out
 

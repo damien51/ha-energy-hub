@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from collections.abc import Callable
 from functools import partial
@@ -69,6 +70,7 @@ PANEL_REMOVE_DELAY = 10
 DATA_YAML = f"{DOMAIN}_yaml"
 # Sent with the new coordinator at each (re)load: the open panels follow it.
 SIGNAL_LOADED = f"{DOMAIN}_loaded"
+SIGNAL_UNLOADED = f"{DOMAIN}_unloaded"
 
 CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): YAML_SCHEMA}, extra=vol.ALLOW_EXTRA)
 
@@ -116,6 +118,7 @@ async def _file_url(hass: HomeAssistant, filename: str) -> tuple[str, str]:
 async def async_setup_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> bool:
     cfg = parse(hass.data.get(DATA_YAML), dict(entry.options))
     coordinator = EnergyHubCoordinator(hass, entry, cfg)
+    entry.async_on_unload(coordinator.tracker.stop)
     await coordinator.async_setup()
     await coordinator.async_config_entry_first_refresh()
     coordinator.applied_options = _applied(entry)
@@ -130,18 +133,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) ->
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> bool:
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not unloaded:
+        return False
     entry.runtime_data.closed = True
+    await entry.runtime_data.async_shutdown()
     entry.runtime_data.tracker.stop()
     if entry.disabled_by:
         # A mere reload (a setting saved) lets them run: they are followed again right after.
         await entry.runtime_data.sharing.async_stop()
     await entry.runtime_data.async_save()
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unloaded:
-        async_call_later(
-            hass, PANEL_REMOVE_DELAY, HassJob(partial(_async_check_panel_later, hass), cancel_on_shutdown=True)
-        )
-    return unloaded
+    async_dispatcher_send(hass, SIGNAL_UNLOADED, entry.runtime_data)
+    async_call_later(
+        hass, PANEL_REMOVE_DELAY, HassJob(partial(_async_check_panel_later, hass), cancel_on_shutdown=True)
+    )
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> None:
@@ -163,7 +169,7 @@ def _applied(entry: EnergyHubConfigEntry) -> dict[str, Any]:
 
 
 async def _async_reload(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> None:
-    if entry.runtime_data.applied_options == _applied(entry):
+    if hass.is_stopping or entry.runtime_data.applied_options == _applied(entry):
         return
     await hass.config_entries.async_reload(entry.entry_id)
 
@@ -224,7 +230,14 @@ def _check_read(connection: websocket_api.ActiveConnection, coordinator: EnergyH
     permissions = connection.user.permissions
     if permissions.access_all_entities(POLICY_READ):
         return
-    for entity_id in coordinator.installation.entity_ids():
+    ids = set(coordinator.installation.entity_ids())
+    if coordinator.cfg.tank and (level := coordinator.cfg.tank.get("level")):
+        ids.add(level)
+    ids.update(d["entity"] for d in coordinator.cfg.surplus if d.get("entity"))
+    for supplier in coordinator.installation.suppliers.values():
+        ids.update(e for e in supplier.sync.values() if isinstance(e, str))
+    ids.update(a.door for a in coordinator.tracker.appliances.values() if a.door)
+    for entity_id in ids:
         if not permissions.check_entity(entity_id, POLICY_READ):
             raise Unauthorized(entity_id=entity_id, permission=POLICY_READ)
 
@@ -282,11 +295,18 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
             return
         follow(new)
 
+    @callback
+    def unloaded(gone: EnergyHubCoordinator) -> None:
+        if gone is coordinator:
+            unfollow()
+
     unsub = async_dispatcher_connect(hass, SIGNAL_LOADED, reloaded)
+    unsub_unload = async_dispatcher_connect(hass, SIGNAL_UNLOADED, unloaded)
 
     @callback
     def close() -> None:
         unsub()
+        unsub_unload()
         unfollow()
 
     connection.subscriptions[msg["id"]] = close
@@ -303,19 +323,30 @@ def ws_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         connection.send_error(msg["id"], "not_loaded", "Energy Hub is not loaded")
         return
     _check_read(connection, coordinator)
-    connection.send_result(
-        msg["id"],
-        {
-            **settings_payload(
-                coordinator.cfg,
-                coordinator.installation,
-                yaml_configured=DATA_YAML in hass.data,
-                show_panel=coordinator.config_entry.options.get(CONF_SHOW_PANEL, True),
-                notify=coordinator.notify_target,
-            ),
-            CONF_PHONE_HEADER: coordinator.config_entry.options.get(CONF_PHONE_HEADER, "normal"),
-        },
-    )
+    payload = {
+        **settings_payload(
+            coordinator.cfg,
+            coordinator.installation,
+            yaml_configured=DATA_YAML in hass.data,
+            show_panel=coordinator.config_entry.options.get(CONF_SHOW_PANEL, True),
+            notify=coordinator.notify_target,
+        ),
+        CONF_PHONE_HEADER: coordinator.config_entry.options.get(CONF_PHONE_HEADER, "normal"),
+    }
+    if not connection.user.is_admin:
+        for secret_key in (
+            "yaml",
+            "notify",
+            "notify_auto",
+            "excluded",
+            "budget",
+            "budgets",
+            "contracts",
+            "found_prices",
+            "installation",
+        ):
+            payload.pop(secret_key, None)
+    connection.send_result(msg["id"], payload)
 
 
 @websocket_api.require_admin
@@ -505,8 +536,9 @@ async def ws_rebuild_history(
         return
     try:
         days = await coordinator.async_rebuild_history()
-    except Exception as err:  # noqa: BLE001
-        connection.send_error(msg["id"], "rebuild_failed", str(err))
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Energy Hub: history rebuild failed")
+        connection.send_error(msg["id"], "rebuild_failed", "History rebuild failed")
         return
     connection.send_result(msg["id"], {"days": days})
 
@@ -628,6 +660,11 @@ def settings_payload(
     }
 
 
+def _yq(value: Any) -> str:
+    """Quote a string safely as a YAML double-quoted scalar."""
+    return json.dumps(str(value), ensure_ascii=False)
+
+
 def settings_yaml(cfg, inst) -> str:
     """A YAML block equivalent to what is in use, to copy into configuration.yaml and adjust."""
     lines = ["energy_hub:"]
@@ -652,7 +689,9 @@ def settings_yaml(cfg, inst) -> str:
         lines.append(f"  occupants: {cfg.occupants}")
     if cfg.billing_start_day != 1:
         lines.append(f"  billing_start_day: {cfg.billing_start_day}")
-    roles = {k: role_entities(inst, k) for k in inst.roles if not k.startswith("forecast") and k != "weather"}
+    roles = {
+        k: role_entities(inst, k) for k in inst.roles if k in ROLES and not k.startswith("forecast") and k != "weather"
+    }
     if roles:
         lines.append("  entities:")
         for role, ids in sorted(roles.items()):
@@ -663,7 +702,7 @@ def settings_yaml(cfg, inst) -> str:
             continue
         lines.append(f"  {key}:")
         for u in units:
-            lines.append(f"    - name: {u.name}")
+            lines.append(f"    - name: {_yq(u.name)}")
             for attr in ("power", "voltage", "current"):
                 if getattr(u, attr):
                     lines.append(f"      {attr}: {getattr(u, attr)}")
@@ -677,12 +716,12 @@ def settings_yaml(cfg, inst) -> str:
             if u.count_in_total is not None:
                 lines.append(f"      count_in_total: {str(u.count_in_total).lower()}")
             if u.system:
-                lines.append(f'      system: "{u.system}"')
+                lines.append(f"      system: {_yq(u.system)}")
     if inst.batteries:
         lines.append("  batteries:")
         for b in inst.batteries:
             lines.append(f"    {b.key}:")
-            lines.append(f"      name: {b.name}")
+            lines.append(f"      name: {_yq(b.name)}")
             for attr in ("soc", "power"):
                 if getattr(b, attr):
                     lines.append(f"      {attr}: {getattr(b, attr)}")
@@ -713,8 +752,7 @@ def settings_yaml(cfg, inst) -> str:
     if inst.consumers:
         lines.append("  consumers:")
         for c in inst.consumers:
-            name = c.name.replace("\\", "\\\\").replace('"', '\\"')
-            lines += [f"    {c.key}:", f'      name: "{name}"']
+            lines += [f"    {c.key}:", f"      name: {_yq(c.name)}"]
             for attr in ("power", "energy"):
                 if getattr(c, attr):
                     lines.append(f"      {attr}: {getattr(c, attr)}")
@@ -728,10 +766,13 @@ def settings_yaml(cfg, inst) -> str:
         for d in cfg.surplus:
             lines += [f"    - entity: {d['entity']}", f"      power: {d['power']:g}"]
             if d.get("name"):
-                lines.append(f'      name: "{d["name"]}"')
+                lines.append(f"      name: {_yq(d['name'])}")
             lines.append(f"      minutes: {d['minutes']:g}")
     if cfg.tank:
-        lines += ["  tank:", *(f"    {key}: {value}" for key, value in cfg.tank.items())]
+        lines += [
+            "  tank:",
+            *(f"    {key}: {_yq(value) if isinstance(value, str) else value}" for key, value in cfg.tank.items()),
+        ]
     if inst.excluded:
         lines.append("  ignore:")
         lines += [f"    - {e}" for e in sorted(inst.excluded)]
@@ -755,7 +796,7 @@ def settings_yaml(cfg, inst) -> str:
         if cfg.systems:
             lines.append("    systems:")
             for name, s in cfg.systems.items():
-                lines.append(f'      "{name}":')
+                lines.append(f"      {_yq(name)}:")
                 if s.cost:
                     lines.append(f"        cost: {s.cost:g}")
                 lines.append(f"        subsidy: {s.subsidy:g}")

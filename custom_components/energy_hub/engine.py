@@ -25,7 +25,7 @@ from .analytics.battery import (
     soh_from_charge,
 )
 from .analytics.cells import DEFAULT_THRESHOLD_MV, days_to_threshold, summarize
-from .analytics.clearsky import Plane
+from .analytics.clearsky import Plane, default_azimuth
 from .analytics.clipping import clipping_day, clipping_threshold
 from .analytics.degradation import MIN_DAYS as DEGRADATION_DAYS
 from .analytics.degradation import degradation_yoy
@@ -39,7 +39,7 @@ from .analytics.kpis import (
     specific_yield,
 )
 from .analytics.mismatch import score_units
-from .analytics.shading import MIN_CLEAR_DAYS, recurring_shading
+from .analytics.shading import MIN_CLEAR_DAYS, clear_bin_days, recurring_shading
 from .analytics.soiling import MIN_DAYS as SOILING_DAYS
 from .analytics.soiling import soiling_srr
 from .analytics.strings import (
@@ -107,11 +107,16 @@ def _learning(days: int, needed: int) -> dict[str, Any]:
     return {"learning": True, "days": days, "needed": needed}
 
 
-def _unit_shading(history: History) -> list[tuple[str | None, Any]] | None:
+def _unit_shading(
+    history: History, today_key: str, shares: dict[str, float] | None = None
+) -> list[tuple[str | None, Any]] | None:
     """Recurring shading of each string / panel against the median of its peers at the same time (bins of the past
     days): a chimney over one panel shows there, not in the whole installation's curve."""
+    shares = shares or {}
     ratios = {}
-    for key in sorted(history.unit_bins)[:-1]:
+    for key in sorted(history.unit_bins):
+        if key >= today_key:
+            continue
         system = history.bins.get(key, {})
         cs = sum(e for _a, e in system.values())
         ratios[key] = sum(a for a, _e in system.values()) / cs if cs > 0 else 0.0
@@ -128,12 +133,13 @@ def _unit_shading(history: History) -> list[tuple[str | None, Any]] | None:
     enough = False
     for name in names:
         unit_days = []
+        w_name = shares.get(name) or 1.0
         for d in days:
             bins = {}
             for minute, values in d.items():
                 if name in values and len(values) >= 2:
-                    peers = sorted(v for n, v in values.items() if n != name)
-                    bins[int(minute)] = (values[name], peers[len(peers) // 2])
+                    peers = sorted(v / (shares.get(n) or 1.0) for n, v in values.items() if n != name)
+                    bins[int(minute)] = (values[name] / w_name, median(peers))
             unit_days.append(bins)
         windows = recurring_shading(unit_days, clear_day=0.0)
         if windows is not None:
@@ -188,10 +194,13 @@ def build_snapshot(
     panel_modules: list[str] | None = None,
     machine_cycles: dict[str, tuple[float, float]] | None = None,
     forecast: dict[date, Weather] | None = None,
+    daily_out: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     today = now.date()
+    today_key = today.isoformat()
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    rec = history.day(today)
+    raw_rec = history.days.get(today_key) if daily_out is not None else history.day(today)
+    rec = dict(raw_rec) if raw_rec is not None else history.day(today) if daily_out is None else {"date": today_key}
     yrec = history.days.get((today - timedelta(days=1)).isoformat())
     # The day's ``pv`` already holds every unit counted in the total: the coordinator adds the declared ones the
     # pv_power role misses before the history integrates it, so nothing is added here a second time.
@@ -226,6 +235,9 @@ def build_snapshot(
             if any(a <= t <= b for a, b in clip.periods):
                 clip_h[datetime.fromtimestamp(t, now.tzinfo).hour] += max(e - p, 0) * 300 / 3600
         rec["clip_h"] = [round(x, 4) for x in clip_h]
+        if daily_out is not None:
+            daily_out["clipped"] = rec["clipped"]
+            daily_out["clip_h"] = rec["clip_h"]
 
     # ---- export limitation: exporting at the limit with every battery full
     limited = 0.0
@@ -234,17 +246,39 @@ def build_snapshot(
             if -(b.get("grid") or 0) >= 0.98 * cfg.export_limit_kw:
                 limited += max((b.get("exp") or 0) - (b.get("pv") or 0), 0) * 300 / 3600
         rec["limited"] = round(limited, 4)
+        if daily_out is not None:
+            daily_out["limited"] = rec["limited"]
 
-    # ---- trends
+    # ---- trends (past-day analytics cached per day / history revision so 30s refreshes stay fast)
     rows = _daily_pi(history)
     clear = _clear_days(rows)
-    soiling = soiling_srr([r[1] for r in clear], rain=[r[2] for r in clear]) if len(clear) >= SOILING_DAYS else None
-    degr = degradation_yoy({r[0].toordinal(): r[1] for r in clear}) if rows else None
-    bin_days = [{int(m): (a, e) for m, (a, e) in history.bins[k].items()} for k in sorted(history.bins)[:-1]]
-    shading = _unit_shading(history) if history.unit_bins else None
-    if shading is None:
-        shading = recurring_shading(bin_days)
-        shading = [(None, w) for w in shading] if shading is not None else None
+    past_bins_key = tuple(k for k in sorted(history.bins) if k < today_key)
+    past_unit_bins_key = tuple(k for k in sorted(history.unit_bins) if k < today_key)
+    trends_key = (
+        today_key,
+        len(history.days),
+        history.rebuilt.get("at"),
+        past_bins_key[-1] if past_bins_key else None,
+        len(past_bins_key),
+        past_unit_bins_key[-1] if past_unit_bins_key else None,
+        len(past_unit_bins_key),
+        round(kwp, 3),
+        len(clear),
+        tuple(sorted(shares.items())),
+    )
+    if history.cache.get("trends_key") == trends_key:
+        soiling, degr, shading, clear_bins_count = history.cache["trends_value"]
+    else:
+        soiling = soiling_srr([r[1] for r in clear], rain=[r[2] for r in clear]) if len(clear) >= SOILING_DAYS else None
+        degr = degradation_yoy({r[0].toordinal(): r[1] for r in clear}) if rows else None
+        bin_days = [{int(m): (a, e) for m, (a, e) in history.bins[k].items()} for k in past_bins_key]
+        shading = _unit_shading(history, today_key, shares) if history.unit_bins else None
+        if shading is None:
+            shading = recurring_shading(bin_days)
+            shading = [(None, w) for w in shading] if shading is not None else None
+        clear_bins_count = len(clear_bin_days(bin_days))
+        history.cache["trends_key"] = trends_key
+        history.cache["trends_value"] = (soiling, degr, shading, clear_bins_count)
     shading_today = sum(w.kwh_per_day for _u, w in shading or []) if bal.pv else 0.0
     soiling_today = bal.pv * (1 / soiling.ratio - 1) if soiling and soiling.ratio > 0 else 0.0
     # Every declared string and panel, weighed on its own orientation: soiling, shading, mismatch, clipping and
@@ -538,7 +572,15 @@ def build_snapshot(
     day_kinds = home_view.day_colors(history, reading, now)
     monthly = months_view.build(history, inst, cfg, household, day_kinds, today)
     alerts += household_view.alerts(household, utilities, reading, month.day)
-    heating = heating_view.build(history, inst, cfg, today, forecast or {}, latitude is None or latitude >= 0)
+    heating = heating_view.build(
+        history,
+        inst,
+        cfg,
+        today,
+        forecast or {},
+        latitude is None or latitude >= 0,
+        avg_price=household.get("avg_price"),
+    )
     alerts += heating_view.alerts(heating, today)
     alerts += appliances.drifts(history, inst, today, household["tariff"]["price"] or cfg.import_price)
     planner = household_view.planner(
@@ -548,7 +590,7 @@ def build_snapshot(
         reading,
         now,
         day_kinds,
-        cfg.planes or ([Plane(kwp)] if kwp else []),
+        cfg.planes or ([Plane(kwp, azimuth=default_azimuth(latitude))] if kwp else []),
         latitude,
         longitude,
     )
@@ -676,6 +718,7 @@ def build_snapshot(
             "soiling": (
                 {
                     "loss": _r(soiling.loss, 4),
+                    "ratio": _r(soiling.ratio, 4),
                     "confidence": [_r(c, 4) for c in soiling.confidence],
                     "intervals": len(soiling.intervals),
                     "days": soiling.days_used,
@@ -704,7 +747,7 @@ def build_snapshot(
                     for u, w in shading
                 ]
                 if shading is not None
-                else _learning(len(bin_days), MIN_CLEAR_DAYS)
+                else _learning(clear_bins_count, MIN_CLEAR_DAYS)
             ),
         },
         "finances": {

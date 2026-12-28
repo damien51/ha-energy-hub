@@ -67,7 +67,8 @@ const ehTank = (p, t) => {
   const inside = 126;
   const Y = (share) => 138 - Math.min(Math.max(share, 0), 1) * inside;
   const low = t.level <= t.reserve;
-  const shape = `<svg class="tank" width="92" height="126" viewBox="0 0 110 150" role="img" aria-label="${ehEsc(p._pct(t.share))}"><defs><clipPath id="eh-tank"><rect x="8" y="12" width="94" height="126" rx="14"/></clipPath></defs><rect x="6" y="10" width="98" height="130" rx="16" fill="var(--secondary-background-color)" stroke="var(--secondary-text-color)" stroke-width="2"/><rect x="8" y="${Y(t.share).toFixed(1)}" width="94" height="${(138 - Y(t.share)).toFixed(1)}" fill="${EH_HEAT.tank}" clip-path="url(#eh-tank)"/><path d="M8 ${Y(t.reserve / t.capacity).toFixed(1)}H32" stroke="${EH_RED}" stroke-width="3"/></svg>`;
+  const reserveY = t.capacity > 0 ? Y(t.reserve / t.capacity) : 138;
+  const shape = `<svg class="tank" width="92" height="126" viewBox="0 0 110 150" role="img" aria-label="${ehEsc(p._pct(t.share))}"><defs><clipPath id="eh-tank"><rect x="8" y="12" width="94" height="126" rx="14"/></clipPath></defs><rect x="6" y="10" width="98" height="130" rx="16" fill="var(--secondary-background-color)" stroke="var(--secondary-text-color)" stroke-width="2"/><rect x="8" y="${Y(t.share).toFixed(1)}" width="94" height="${(138 - Y(t.share)).toFixed(1)}" fill="${EH_HEAT.tank}" clip-path="url(#eh-tank)"/><path d="M8 ${reserveY.toFixed(1)}H32" stroke="${EH_RED}" stroke-width="3"/></svg>`;
   const when = t.learning ? p._t('ht.tank_learning') : t.empty_on ? p._t('ht.empty', { d: ehLongDate(p, t.empty_on) }) : p._t('ht.lasts');
   const order = low ? p._t('ht.order_now', { v: amount(t.reserve) }) : t.order_before ? p._t('ht.order', { d: ehLongDate(p, t.order_before), v: amount(t.reserve) }) : '';
   const month = t.used_30 != null ? `${p._t('ht.used_30')} ${amount(t.used_30)}${t.eur_30 != null ? `, ${p._eur(t.eur_30, 0)}` : ''}` : '';

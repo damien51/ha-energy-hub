@@ -40,7 +40,9 @@ class Window:
 def slot_start(when: datetime) -> datetime:
     """The next half hour, or this one when it just started."""
     floor = when.replace(minute=when.minute // SLOT_MINUTES * SLOT_MINUTES, second=0, microsecond=0)
-    return floor if when - floor < timedelta(minutes=1) else floor + SLOT
+    if when - floor < timedelta(minutes=1):
+        return floor
+    return (floor.astimezone(UTC) + SLOT).astimezone(when.tzinfo)
 
 
 def half_hours(first: datetime, count: int) -> list[datetime]:
@@ -61,18 +63,18 @@ def windows(slots: Sequence[Slot], minutes: int, kwh: float, export_price: float
         solar = [min(each, max(s.surplus_kwh, 0.0)) for s in part]
         cost = sum((each - sun) * s.price + sun * export_price for s, sun in zip(part, solar, strict=True))
         start = part[0].start
-        out.append(
-            Window(start, start + timedelta(minutes=minutes), round(cost, 6), sum(solar), any(s.tense for s in part))
-        )
+        end = (start.astimezone(UTC) + timedelta(minutes=minutes)).astimezone(start.tzinfo)
+        out.append(Window(start, end, round(cost, 6), sum(solar), any(s.tense for s in part)))
     # At the same cost the earliest wins.
     return sorted(out, key=lambda w: (w.tense, w.cost, w.start))
 
 
-def _entry(row: Any) -> tuple[datetime, float] | None:
+def _entry(row: Any) -> tuple[datetime, float, bool] | None:
     if not isinstance(row, Mapping):
         return None
     start = next((row[k] for k in START_KEYS if row.get(k) is not None), None)
-    value = next((row[k] for k in VALUE_KEYS if row.get(k) is not None), None)
+    value_key = next((k for k in VALUE_KEYS if row.get(k) is not None), None)
+    value = row[value_key] if value_key else None
     if isinstance(start, str):
         try:
             start = datetime.fromisoformat(start)
@@ -81,7 +83,7 @@ def _entry(row: Any) -> tuple[datetime, float] | None:
     if not isinstance(start, datetime) or start.tzinfo is None:
         return None
     try:
-        return start, float(value)
+        return start, float(value), value_key == "price_ct_per_kwh"
     except (TypeError, ValueError):
         return None
 
@@ -89,6 +91,7 @@ def _entry(row: Any) -> tuple[datetime, float] | None:
 def price_series(attributes: Mapping[str, Any], unit: str | None = None) -> dict[datetime, float]:
     """The prices ahead an entity lists in its attributes, by start, per kWh (converted from cents or MWh)."""
     head, _, per = (unit or "").strip().lower().partition("/")
+    head = head.strip()
     factor = 0.01 if head in ("ct", "cent", "cents", "c", "c€", "p", "øre", "öre") else 1.0
     if per.strip() == "mwh":
         factor /= 1000
@@ -96,12 +99,20 @@ def price_series(attributes: Mapping[str, Any], unit: str | None = None) -> dict
     for name in PRICE_LISTS:
         if isinstance(found := attributes.get(name), list | tuple):
             rows += found
-    return {start: value * factor for start, value in filter(None, map(_entry, rows))}
+    out: dict[datetime, float] = {}
+    for item in filter(None, map(_entry, rows)):
+        start, value, is_cents = item
+        row_factor = 0.01 if is_cents and factor == 1.0 else factor
+        out[start] = value * row_factor
+    return out
 
 
 def price_at(series: Mapping[datetime, float], when: datetime) -> float | None:
     """The price in force at ``when``: each entry lasts until the next one, an hour at most."""
-    known = [start for start in series if start <= when < start + timedelta(hours=1)]
+    when_utc = when.astimezone(UTC)
+    known = [
+        start for start in series if start.astimezone(UTC) <= when_utc < start.astimezone(UTC) + timedelta(hours=1)
+    ]
     return series[max(known)] if known else None
 
 

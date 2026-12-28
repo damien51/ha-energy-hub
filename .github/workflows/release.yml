@@ -58,8 +58,8 @@ jobs:
         id: version
         run: |
           VERSION="$(jq -r .version custom_components/energy_hub/manifest.json)"
-          grep -q "^VERSION: Final = \"$VERSION\"" custom_components/energy_hub/const.py
-          grep -rq "ENERGY_HUB_PANEL_VERSION = '$VERSION'" src/energy-hub-panel
+          grep -Fq "VERSION: Final = \"$VERSION\"" custom_components/energy_hub/const.py
+          grep -rFq "ENERGY_HUB_PANEL_VERSION = '$VERSION'" src/energy-hub-panel
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           PREVIOUS="$(git tag -l 'v*' --sort=-v:refname | head -n 1)"
           echo "previous=${PREVIOUS#v}" >> "$GITHUB_OUTPUT"
@@ -73,9 +73,12 @@ jobs:
       # The Marketplace installs energy_hub.zip (hacs.json: zip_release).
       - name: Build zip and notes
         if: steps.version.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
         run: |
-          (cd custom_components/energy_hub && zip -r ../../energy_hub.zip . -x "__pycache__/*")
-          .github/scripts/release-notes.sh "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.previous }}" > notes.md
+          (cd custom_components/energy_hub && zip -r ../../energy_hub.zip . -x "__pycache__/*" "*/__pycache__/*" "*.pyc")
+          .github/scripts/release-notes.sh "$VERSION" "$PREVIOUS" > notes.md
           test -s notes.md
 
       - name: Hand the files over to the release job

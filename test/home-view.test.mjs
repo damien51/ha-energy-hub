@@ -448,7 +448,7 @@ test('Budget: all energies, this year and the last, and the report', () => {
   for (const text of ['December, all energies', '€306 expected', '€16 over budget', 'This year and the last', 'data-csv']) assert.ok(html.includes(text), text);
   p._budgetView = 'report';
   html = render(p, 'budget');
-  for (const text of ['Report of November 2026', '€30 under budget', 'Water heater', 'at the same weather']) assert.ok(html.includes(text), text);
+  for (const text of ['Report of November 2026', '€40 under budget', 'Water heater', 'at the same weather']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /[+−]0%/);
   // The first month of a home: no report, no comparison
   const young = panel('home', (d) => { d.months = { rows: d.months.rows.slice(-1), report: null }; });

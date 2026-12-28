@@ -63,7 +63,7 @@ def hours_to_full(battery: BatteryState) -> float | None:
     """Hours until the battery is full at its current charging power."""
     if battery.power_kw <= 0.01:
         return None
-    return (100 - battery.soc) / 100 * battery.capacity_kwh / battery.power_kw
+    return max(100 - battery.soc, 0.0) / 100 * battery.capacity_kwh / battery.power_kw
 
 
 def cycles(discharged_kwh: float, capacity_kwh: float) -> float | None:
