@@ -414,6 +414,7 @@
   "contract_price": "preço do contrato",
   "own_meter": "contador próprio",
   "main_meter": "contador principal",
+  "after_home": "solar depois da casa",
   "threshold": "limiar",
   "tilt": "Inclinação",
   "today": "hoje",
@@ -485,7 +486,8 @@
     "attach_bms": "Associar {bms} à bateria {battery}",
     "planes": "Indicar a orientação dos painéis (kWp, inclinação, azimute)",
     "capacity": "Indicar a capacidade de {battery}",
-    "forecast": "Adicionar uma previsão de produção"
+    "forecast": "Adicionar uma previsão de produção",
+    "grid_side": "O consumo da casa não inclui {name}: use o contador do lado da rede"
   },
   "cap": {
     "strings": "strings",

@@ -292,6 +292,7 @@ export const EH_I18N = {
     contract_price: 'contract price',
     own_meter: 'own meter',
     main_meter: 'main meter',
+    after_home: 'solar after the home',
     threshold: 'threshold',
     tilt: 'Tilt',
     today: 'today',
@@ -338,6 +339,7 @@ export const EH_I18N = {
       planes: 'Give the panels’ orientation (kWp, tilt, azimuth)',
       capacity: 'Give the capacity of {battery}',
       forecast: 'Add a production forecast',
+      grid_side: 'The home’s consumption does not include {name}: use the meter on the grid side',
     },
     cap: {
       strings: 'strings',

@@ -88,6 +88,18 @@ energy_hub:
     currency: EUR
 ```
 
+A price can also be an **entity** whose value is the price of a kWh: a number helper (`input_number`), a `number` or a `sensor`. Change the helper, and Energy Hub follows within 30 seconds, without a restart:
+
+```yaml
+energy_hub:
+  tariff:
+    import: input_number.electricity_price
+    export: input_number.feed_in_price
+```
+
+> [!NOTE]
+> Give the price in your currency per kWh: `0.32`. In cents, write it in the unit of the helper (`ct/kWh`) and Energy Hub converts it. While the entity does not answer, its last price is used. The energy Energy Hub counted keeps the price of its moment; the days rebuilt from the recorder's statistics, which hold no price, follow the current one.
+
 For an EDF contract without Tarif EDF, add `contract:` (`base`, `hphc`, `tempo`, `ejp`, `zen_weekend`, `zen_weekend_hc` or `zen_flex`), `kva:` and, for off-peak hours, `offpeak: "22:00-06:00"`. Your current settings show in **Settings → Tariffs**.
 
 ![Settings, Tariffs sub-tab](shot:settings-tariffs|720)
@@ -289,6 +301,19 @@ energy_hub:
       capacity_kwh: 10                       # usable capacity
 ```
 
+Some batteries give **two sensors**, one for the charge and one for the discharge. Write both instead of `power`:
+
+```yaml
+energy_hub:
+  batteries:
+    house:
+      soc: sensor.byd_state_of_charge
+      charge_power: sensor.solarnet_power_battery_charge
+      discharge_power: sensor.solarnet_power_battery_discharge
+```
+
+A charge from the grid then shows like a charge from the sun: the battery says **Charging** with its power. When the power is not known, the battery shows a dash instead of **Idle**.
+
 To see the **cells**, add a BMS integration such as [BLE Battery Management](https://github.com/patman15/BMS_BLE-HA) and follow the suggestion to attach it, or add `cells: sensor.my_bms_cell_voltage_*`. All battery keys are in the [README](https://github.com/juju35/ha-energy-hub#yaml).
 
 ## Large consumers
@@ -304,7 +329,27 @@ energy_hub:
       kind: ev_charger              # ev_charger, heat_pump, climate, heating, water_heater, other
 ```
 
-If it has **its own meter and contract**, add `separate_meter: true` and its price with `import_price:`.
+If it has **its own meter and contract**, add `separate_meter: true` and its price with `import_price:`, a number or an entity such as `input_number.wallbox_price`.
+
+If it sits **between two meters in a row** (the German *Messkonzept 8*, for a heat pump or a wallbox with a cheaper tariff), add `solar_after_home: true` instead. The sun and the battery then serve the home first, and the consumer gets only what is left:
+
+```yaml
+energy_hub:
+  consumers:
+    heat_pump:
+      power: sensor.heat_pump_power
+      kind: heat_pump
+      import_price: 0.24        # the cheaper tariff
+      solar_after_home: true
+  tariff:
+    import: 0.32                # the tariff of the home
+```
+
+> [!NOTE]
+> The grid entity must be the meter on the **grid side**, the one that also sees the heat pump, and the consumption must include it. The second meter does not need to be declared: Energy Hub works out what the home bought. If the consumer draws more than the whole consumption for half an hour, the **Suggestions** box says that the wrong meter is used.
+
+> [!EXAMPLE]
+> The panels give 3 kW, the home uses 2 kW and the heat pump 2 kW. The home is all solar. The heat pump gets the last 1 kW of sun and buys 1 kW at its own price.
 
 To see the devices behind a meter that measures several of them (a sub-panel, a room), add the meter and each device to the Energy dashboard as individual devices, and choose the meter as the **Upstream device** of the others. Energy Hub draws the four largest under it in the **Energy flow**. They count in no total, since the meter already has their energy.
 

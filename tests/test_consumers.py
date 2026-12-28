@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 import voluptuous as vol
 
+from custom_components.energy_hub import settings_yaml
 from custom_components.energy_hub.config import parse
 from custom_components.energy_hub.history import ConsumerReading, History, Reading
 from custom_components.energy_hub.sources import Installation, _apply_yaml, consumer_kind
@@ -119,6 +120,87 @@ def test_a_consumer_on_its_own_meter_is_bought_apart() -> None:
     assert day["import"] == pytest.approx(1.0)
     assert day["import_eur"] == pytest.approx(0.18)
     assert "imp48" not in day or sum(day["imp48"]) == 0
+
+
+@pytest.mark.parametrize(
+    ("load", "grid", "pv", "home_solar", "hp_solar"),
+    [
+        (4.0, 1.0, 3.0, 2.0, 1.0),  # the sun covers the home, then half of the heat pump
+        (4.0, 2.5, 1.5, 1.5, 0.0),  # not even the home: nothing is left for it
+        (4.0, -1.0, 5.0, 2.0, 2.0),  # all of it, and some is sold
+        (4.0, 5.0, 0.0, 0.0, 0.0),  # the battery charges from the grid as well
+    ],
+)
+def test_a_consumer_between_two_meters_comes_after_the_home(
+    load: float, grid: float, pv: float, home_solar: float, hp_solar: float
+) -> None:
+    # A home of 2 kW, 1 kW of them for the oven, and a heat pump of 2 kW with its own price (#154).
+    consumers = {"hp": ConsumerReading(2.0, 0.10, after_home=True), "oven": ConsumerReading(1.0)}
+    day = _feed(consumers, load=load, grid=grid, pv=pv)
+    assert day["consumers"]["hp"] == pytest.approx([2.0, hp_solar, (2.0 - hp_solar) * 0.10])
+    assert day["consumers"]["oven"][:2] == pytest.approx([1.0, home_solar / 2])
+    # The grid's meter counts everything; the part of the heat pump is at its price, the rest at the home's.
+    bought = max(grid, 0.0)
+    assert day["import"] == pytest.approx(bought)
+    assert day["import_eur"] == pytest.approx((bought - (2.0 - hp_solar)) * 0.20 + (2.0 - hp_solar) * 0.10)
+
+
+@pytest.mark.parametrize("own", [None, 0.10])
+@pytest.mark.parametrize("kind", [{}, {"after_home": True}, {"separate_meter": True}])
+def test_a_price_known_late_gives_the_same_day(own: float | None, kind: dict) -> None:
+    """What was counted before the first price costs what it would have with it, own prices included (#151)."""
+    days = []
+    for first in (0, 3):
+        history = History()
+        for i in range(6):
+            t = NOW.replace(minute=0).timestamp() + i * 600
+            history.add(
+                Reading(
+                    t=t,
+                    pv_kw=2.0,
+                    load_kw=4.0,
+                    grid_kw=1.0 if "separate_meter" in kind else 2.0,
+                    import_price=0.3 if i >= first else None,
+                    consumers={"hp": ConsumerReading(1.0, own, **kind)},
+                ),
+                datetime.fromtimestamp(t),
+            )
+        days.append(history.day(NOW.date()))
+    known, late = days
+    assert "unpriced" not in late
+    for name in ("import", "import_eur", "load_eur", "self_eur"):
+        assert late[name] == pytest.approx(known[name]), name
+    assert late["consumers"]["hp"] == pytest.approx(known["consumers"]["hp"])
+
+
+def test_a_consumer_the_grid_meter_does_not_see_is_suggested() -> None:
+    from custom_components.energy_hub import views
+
+    inst = Installation()
+    hp = {"name": "Heat pump", "power": "sensor.hp_power", "solar_after_home": True}
+    _apply_yaml(parse({"consumers": {"hp": hp, "oven": {"power": "sensor.oven"}}}), inst, [])
+
+    def told(over: int, load: float = 0.4) -> list[str]:
+        buckets = [{"t": i * 300, "load": 3.0, "c:hp": 2.0, "c:oven": 1.0} for i in range(300)]
+        buckets += [{"t": i * 300, "load": load, "c:hp": 2.0} for i in range(300, 300 + over)]
+        return [s["name"] for s in views.suggestions(inst, False, [], buckets, False) if s["kind"] == "grid_side"]
+
+    assert told(6) == ["Heat pump"]
+    assert told(5) == []  # a few minutes: two sensors read at different moments
+    assert told(20, load=2.0) == []  # the heat pump alone is running
+    inst.consumers[0].solar_after_home = False
+    assert told(20) == []
+
+
+def test_solar_after_home_in_the_yaml() -> None:
+    consumer = {"power": "sensor.hp_power", "import_price": 0.24, "solar_after_home": True}
+    inst = Installation()
+    cfg = parse({"consumers": {"hp": consumer}})
+    _apply_yaml(cfg, inst, [])
+    assert inst.consumers[0].solar_after_home
+    assert "solar_after_home: true" in settings_yaml(cfg, inst)
+    with pytest.raises(vol.Invalid, match="exclude each other"):
+        parse({"consumers": {"hp": {**consumer, "separate_meter": True}}})
 
 
 def _energy_reader(states: dict):

@@ -35,7 +35,7 @@ from .analytics.clearsky import (
     measured_factor,
 )
 from .analytics.heating import Weather
-from .analytics.planning import price_at, price_series
+from .analytics.planning import price_at, price_series, unit_factor
 from .analytics.tariffs import normalize_color
 from .analytics.usages import MAX_CYCLE_GAP
 from .config import ANNOUNCED_ROLES, HOME_ROLES, MULTI_ROLES, TANK_FUELS, HubConfig, follow_gas_unit
@@ -106,6 +106,13 @@ def _number(state: State | None) -> float | None:
     except ValueError:
         return None
     return value if math.isfinite(value) else None
+
+
+def price_per_kwh(state: State | None) -> float | None:
+    """The price an entity holds, in the currency per kWh; a tariff that follows the market can be negative."""
+    if state is None or (price := _number(state)) is None:
+        return None
+    return round(price * unit_factor(state.attributes.get("unit_of_measurement")), 6)
 
 
 def _finite(value: Any) -> float | None:
@@ -559,7 +566,10 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ignored = {e for role in unwatched for e in role_entities(inst, role)} | self._retired_devices()
         if not self.home_view:
             ignored |= {e for ids in inst.more_meters.values() for e in ids}
-        for entity_id in inst.entity_ids() - inst.supplier_ids():
+        watched = inst.entity_ids() - inst.supplier_ids()
+        if self.cfg.import_entity:
+            watched.add(self.cfg.import_entity)
+        for entity_id in watched:
             state = get(entity_id)
             if entity_id in ignored:
                 pass
@@ -660,6 +670,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             grid = load + batt - produced
         if load is None and grid is not None and produced is not None:
             load = max(produced + grid - batt, 0.0)
+        self._follow_prices()
         consumers = self._consumers(inst.consumers, now.timestamp())
         if load is not None:
             # A consumer on its own meter is not seen by the main meter: added to the home's consumption.
@@ -671,7 +682,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         color = normalize_color(st.state) if (st := self._role_state("tariff_color")) else None
         ejp = (offer := contract_offer(self.cfg, self.installation)) is not None and offer.kind == "ejp"
         ahead = self._price_ahead()
-        priced = _number(self._role_state("tariff_price")) is not None or price_at(ahead, now) is not None
+        priced = price_per_kwh(self._role_state("tariff_price")) is not None or price_at(ahead, now) is not None
 
         def role_offline(role: str) -> bool:
             """Stale for too long: any entity of an added-up role (the sum is incomplete), every entity otherwise
@@ -737,6 +748,9 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             charge, discharge = power_kw(get(b.charge_power)), power_kw(get(b.discharge_power))
             if charge is not None and discharge is not None:
                 return abs(charge) - abs(discharge)
+            # One direction at a time: the one that answers is enough while it is not zero.
+            if charge or discharge:
+                return abs(charge) if charge else -abs(discharge or 0.0)
         return None
 
     def power_of(self, entity_id: str | None) -> float | None:
@@ -754,7 +768,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def cycle_price(self, t: float, previous: float | None) -> tuple[float | None, float | None]:
         """Use the live tariff; after a restart last_changed may just be the sensor's startup time."""
         state = self._role_state("tariff_price")
-        price = _finite(_number(state))
+        price = price_per_kwh(state)
         changed = state.last_changed.timestamp() if price is not None else None
         if price is None and self.reading:
             price = self.reading.import_price
@@ -913,6 +927,24 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             out[kind] = (value, unit)
         return out
 
+    def _follow_prices(self) -> None:
+        """The prices held by an entity (a helper, a sensor): its value replaces the number the YAML would give, and
+        the last one stays while it does not answer, a restart included (#151)."""
+        get, cfg, held = self.hass.states.get, self.cfg, self.history.prices
+        for holder, attr, entity_id in (
+            (cfg, "import_price", cfg.import_entity),
+            (cfg, "export_price", cfg.export_entity),
+            *((c, "import_price", c.price_entity) for c in self.installation.consumers),
+        ):
+            if not entity_id:
+                continue
+            if (price := price_per_kwh(get(entity_id))) is not None:
+                held[entity_id] = price
+            if entity_id in held:
+                setattr(holder, attr, held[entity_id])
+        if cfg.import_entity in held:
+            cfg.import_price_set = True
+
     def _consumers(self, sources: list[ConsumerSource], t: float) -> dict[str, ConsumerReading]:
         """Each large consumer's power now: its power entity, else the slope of its energy entity between two of its
         changes (timed by the state's own ``last_changed``, not by when it was read)."""
@@ -922,7 +954,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             kw = power_kw(get(c.power)) if c.power else None
             if kw is None and c.energy and (state := get(c.energy)) and (kwh := energy_kwh(state)) is not None:
                 kw = self._energy_slope(c.key, kwh, state.last_changed.timestamp(), t)
-            out[c.key] = ConsumerReading(kw, c.import_price, c.separate_meter)
+            out[c.key] = ConsumerReading(kw, c.import_price, c.separate_meter, c.solar_after_home)
         return out
 
     def _energy_slope(self, key: str, kwh: float, changed: float, now: float) -> float | None:
@@ -959,10 +991,10 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return clear * cloud_factor(clouds), "weather"
         return clear, "clearsky"
 
-    def _price(self, now, color: str | None, ahead: dict[datetime, float] | None = None) -> float:
+    def _price(self, now, color: str | None, ahead: dict[datetime, float] | None = None) -> float | None:
         """Price of the kWh drawn now: the price entity (Tarif EDF), else the hourly prices, else the contract's grid,
-        else the flat price."""
-        if (price := _number(self._role_state("tariff_price"))) is not None:
+        else the flat price (None until the entity that holds it has given one)."""
+        if (price := price_per_kwh(self._role_state("tariff_price"))) is not None:
             return price
         if (price := price_at(ahead or {}, now)) is not None:
             return price
@@ -976,6 +1008,8 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if known := (self.history.days.get(days[1].isoformat()) or {}).get("color"):
                     colors[days[1].isoformat()] = known
             return offer.slot_price(now.date(), now.hour * 60 + now.minute, colors)
+        if self.cfg.import_entity and not self.cfg.import_price_set:
+            return None
         return self.cfg.import_price
 
     def _export_price(self) -> float | None:
@@ -985,7 +1019,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         if not role_entities(self.installation, "export_price"):
             return None
-        if (price := _number(self._role_state("export_price"))) is not None:
+        if (price := price_per_kwh(self._role_state("export_price"))) is not None:
             return price
         return self.cfg.export_price
 

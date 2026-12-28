@@ -60,6 +60,8 @@ class ConsumerReading:
     kw: float | None
     price: float | None = None
     separate_meter: bool = False
+    # Served by the sun and the battery once the home is.
+    after_home: bool = False
 
 
 @dataclass(slots=True)
@@ -279,6 +281,8 @@ class History:
     # When each index was read, and what was used over the days it was not, shared between them: {kind: {day: used}}.
     indexes_at: dict[str, float] = field(default_factory=dict)
     meter_gaps: dict[str, dict[str, float]] = field(default_factory=dict)
+    # The last price each price entity gave, for the restarts it answers late after (#151).
+    prices: dict[str, float] = field(default_factory=dict)
     # The alerts told: {alert: [when it was told, when it was last there]}.
     told: dict[str, list[float]] = field(default_factory=dict)
     _open: dict[str, Any] | None = None
@@ -302,6 +306,7 @@ class History:
                 "meter_costs": self.meter_costs,
                 "indexes_at": self.indexes_at,
                 "meter_gaps": self.meter_gaps,
+                "prices": self.prices,
                 "told": self.told,
             }
         )
@@ -323,6 +328,7 @@ class History:
             meter_costs=data.get("meter_costs", {}),
             indexes_at=data.get("indexes_at", {}),
             meter_gaps=data.get("meter_gaps", {}),
+            prices=data.get("prices", {}),
             told=data.get("told", {}),
         )
 
@@ -404,6 +410,8 @@ class History:
         record = self.day(local.date())
         last = self._last
         self._last = reading
+        if reading.import_price is not None and (last is None or last.import_price is None):
+            self._value_unpriced(reading.import_price)
         dt = reading.t - last.t if last else 0.0
         if 0 < dt <= 900:
             h = dt / 3600
@@ -446,6 +454,12 @@ class History:
                 if pv is not None:
                     self_kw = max(pv - max(-(grid or 0.0), 0.0), 0.0)
                     record["self_eur"] = record.get("self_eur", 0.0) + self_kw * h * price
+            else:
+                # The price entity has not answered yet: kept, to be valued at the first price it gives.
+                waiting = record.setdefault("unpriced", {"import_eur": 0.0, "load_eur": 0.0, "self_eur": 0.0})
+                waiting["import_eur"] += max(grid or 0.0, 0.0) * h
+                waiting["load_eur"] += (load or 0.0) * h
+                waiting["self_eur"] += max((pv or 0.0) - max(-(grid or 0.0), 0.0), 0.0) * h
             if export_price is not None and grid is not None:
                 # Exported kWh are valued at the price of their half hour when it was known.
                 exported = max(-grid, 0.0) * h
@@ -588,17 +602,18 @@ class History:
         """Each consumer's energy, its solar part and its cost: [kWh, solar kWh, EUR] per day.
 
         On the main meter a consumer gets the solar share of the home at that moment (what the grid did not
-        supply); on a separate meter it gets none, and its energy is bought apart: added to the day's import.
+        supply), or what is left of it once the home is served (two meters in a row, #154); on a separate meter it
+        gets none, and its energy is bought apart: added to the day's import.
         A consumer's own price replaces the contract's for the kWh it draws, in the bill and the savings.
         """
         if not reading.consumers:
             return
         powers = _powers(last.consumers, reading.consumers)
-        share = _solar_share(powers, reading, load, grid)
+        shares = _solar_shares(powers, reading, load, grid)
         days = record.setdefault("consumers", {})
         for key, kw in powers.items():
             c = reading.consumers[key]
-            solar = 0.0 if c.separate_meter else kw * share
+            solar = 0.0 if c.separate_meter else kw * shares[c.after_home]
             drawn = (kw - solar) * h
             own = c.price if c.price is not None else price
             row = days.setdefault(key, [0.0, 0.0, 0.0])
@@ -608,17 +623,40 @@ class History:
                 row[2] += drawn * own
             if c.separate_meter:
                 record["import"] += drawn
-            if own is None:
+            if price is None:
+                # The home's price is not known yet: what the first one will value, and what already has its own.
+                waiting = record["unpriced"]
+                if own is None:
+                    mine = waiting.setdefault("consumers", {})
+                    mine[key] = mine.get(key, 0.0) + drawn
+                    if c.separate_meter:
+                        waiting["import_eur"] += drawn
+                    continue
+                for name, kwh in (("import_eur", drawn), ("load_eur", kw * h), ("self_eur", solar * h)):
+                    if not (c.separate_meter and name == "import_eur"):
+                        waiting[name] -= kwh
+                    known = waiting.setdefault("known", {})
+                    known[name] = known.get(name, 0.0) + kwh * own
                 continue
-            base = price if price is not None else own
             if c.separate_meter:
                 record["import_eur"] = record.get("import_eur", 0.0) + drawn * own
-                record["load_eur"] = record.get("load_eur", 0.0) + kw * h * (own - base)
+                record["load_eur"] = record.get("load_eur", 0.0) + kw * h * (own - price)
             elif c.price is not None:
                 # Same meter, own price: its kWh from the grid, and those the sun spared it, at its price.
-                record["import_eur"] = record.get("import_eur", 0.0) + drawn * (own - base)
-                record["load_eur"] = record.get("load_eur", 0.0) + kw * h * (own - base)
-                record["self_eur"] = record.get("self_eur", 0.0) + solar * h * (own - base)
+                record["import_eur"] = record.get("import_eur", 0.0) + drawn * (own - price)
+                record["load_eur"] = record.get("load_eur", 0.0) + kw * h * (own - price)
+                record["self_eur"] = record.get("self_eur", 0.0) + solar * h * (own - price)
+
+    def _value_unpriced(self, price: float) -> None:
+        """The energy counted while the price was unknown, valued now that there is one."""
+        for record in list(self.days.values()):
+            if not (waiting := record.pop("unpriced", None)):
+                continue
+            known = waiting.get("known", {})
+            for name in ("import_eur", "load_eur", "self_eur"):
+                record[name] = record.get(name, 0.0) + waiting[name] * price + known.get(name, 0.0)
+            for key, kwh in waiting.get("consumers", {}).items():
+                record["consumers"][key][2] += kwh * price
 
     @staticmethod
     def _sub_consumers(
@@ -628,12 +666,13 @@ class History:
         total nor bill: their parent's row has them already."""
         if not reading.sub_consumers:
             return
-        share = _solar_share(_powers(last.consumers, reading.consumers), reading, load, grid)
+        shares = _solar_shares(_powers(last.consumers, reading.consumers), reading, load, grid)
         days = record.setdefault("sub_consumers", {})
         for key, kw in _powers(last.sub_consumers, reading.sub_consumers).items():
             row = days.setdefault(key, [0.0, 0.0])
             row[0] += kw * h
-            row[1] += 0.0 if reading.sub_consumers[key].separate_meter else kw * share * h
+            c = reading.sub_consumers[key]
+            row[1] += 0.0 if c.separate_meter else kw * shares[c.after_home] * h
 
     def _bucket(self, reading: Reading) -> bool:
         start = reading.t // BUCKET_SECONDS * BUCKET_SECONDS
@@ -705,10 +744,18 @@ def _powers(before: dict[str, ConsumerReading], now: dict[str, ConsumerReading])
     return out
 
 
-def _solar_share(powers: dict[str, float], reading: Reading, load: float | None, grid: float | None) -> float:
-    """What the grid did not supply to the home behind the main meter, from 0 to 1."""
+def _solar_shares(
+    powers: dict[str, float], reading: Reading, load: float | None, grid: float | None
+) -> tuple[float, float]:
+    """What the grid did not supply behind the main meter, from 0 to 1: to the home, and to the consumers the home
+    comes before (two meters in a row: the sun and the battery serve the home first, then these, #154)."""
     main = (load or 0.0) - sum(kw for key, kw in powers.items() if reading.consumers[key].separate_meter)
-    return min(max((main - max(grid or 0.0, 0.0)) / main, 0.0), 1.0) if main > 0.01 else 0.0
+    if main <= 0.01:
+        return 0.0, 0.0
+    after = min(sum(kw for key, kw in powers.items() if reading.consumers[key].after_home), main)
+    own = min(max(main - max(grid or 0.0, 0.0), 0.0), main)
+    home = main - after
+    return min(own / home, 1.0) if home > 0.01 else 0.0, max(own - home, 0.0) / after if after > 0.01 else 0.0
 
 
 def _avg(a: float | None, b: float | None) -> float | None:

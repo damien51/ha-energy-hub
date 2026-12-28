@@ -245,6 +245,39 @@ test('large consumers: nodes under the home, stacked in the curves, their tariff
   assert.doesNotMatch(bare._settingsTab(), /Large consumers/);
 });
 
+test('Settings, Tariffs: a price held by an entity shows its value and the entity, kept in the YAML to copy (#151)', () => {
+  const data = structuredClone(snapshot);
+  data.consumers[0].price_entity = 'input_number.wallbox_price';
+  const p = panel('en', data);
+  p._sub = 'tariffs';
+  p._settings = { ...p._settings, tariff: { import: 0.32, export: 0.08, import_entity: 'input_number.house_price', export_entity: 'input_number.feed_in' } };
+  data.finances.flat_prices = { import: 0.32, export: 0.08 };
+  const html = p._settingsTab();
+  assert.match(html, /€0\.0800 \/kWh <code>input_number\.feed_in<\/code>/);
+  assert.match(html, /EV charger<\/td><td>€0\.1848 \/kWh <code>input_number\.wallbox_price<\/code>/);
+  const yaml = p._snips.join('\n');
+  assert.match(yaml, /import: input_number\.house_price\n\s+export: input_number\.feed_in/);
+  assert.match(yaml, /import_price: input_number\.wallbox_price/);
+  // The helper changes: the next snapshot brings its value, the settings are not read again
+  p._data.finances.flat_prices = { import: 0.41, export: 0.02 };
+  assert.match(p._settingsTab(), /€0\.0200 \/kWh <code>input_number\.feed_in<\/code>/);
+  // Under a contract the flat price is hidden, unless that contract has no price for the power subscribed
+  assert.doesNotMatch(p._settingsTab(), /<code>input_number\.house_price<\/code>/);
+  p._settings.tariff.flat = true;
+  assert.match(p._settingsTab(), /€0\.4100 \/kWh <code>input_number\.house_price<\/code>/);
+});
+
+test('Overview: a battery whose power is not read is not said idle (#153)', () => {
+  const data = structuredClone(snapshot);
+  for (const b of data.batteries.items) b.power_kw = null;
+  Object.assign(data.live, { battery_kw: 0 });
+  data.batteries.fleet.soc = 15;
+  const p = panel('en', data);
+  assert.doesNotMatch(p._flow(), /Idle/);
+  data.batteries.items[0].power_kw = 0;
+  assert.match(panel('en', data)._flow(), /Idle/);
+});
+
 test('the production tab lists every declared string, with its friendly name', () => {
   const names = ['Toit sud', 'Toit nord', 'Garage', 'Balcon', 'Pergola', 'Abri bois'];
   const data = structuredClone(snapshot);
@@ -719,7 +752,7 @@ test('today chart: a readout under the chart, a slider for touch and keyboard (#
   const { slots } = p._curveMeta;
   // Without interaction the readout shows the latest bucket; no floating tooltip any more
   assert.doesNotMatch(html, /class="tip"/);
-  assert.match(html, new RegExp(`<div class="readout"><b>${p._time(slots.at(-1))}</b><span class="ro" style="border-color:#BA7517">Production <strong>`));
+  assert.match(html, new RegExp(`<div class="readout today"><b>${p._time(slots.at(-1))}</b><span class="ro" style="border-color:#BA7517">Production <strong>`));
   assert.match(html, /role="slider"[^>]*aria-valuemin="0" aria-valuemax="(\d+)" aria-valuenow="\1"/);
   assert.match(html, /Hover, tap or drag across the chart/);
   const { on, attrs, hov, out, x } = fakeChart(p);
@@ -929,6 +962,31 @@ test('today chart: a render during a drag ends it, so the next pushes are drawn 
   push(structuredClone(snapshot));
   assert.notEqual(p.shadowRoot.innerHTML, '', 'the push is drawn, not deferred');
   assert.ok(!p._renderLater);
+});
+
+test('Uses: a push is drawn once, with the uses read again, and still drawn when they cannot be read', async () => {
+  const p = panel('en');
+  p._render = () => {};
+  let push, answer;
+  p._hass = { ...p._hass, user: { is_admin: true }, connection: { subscribeMessage: (cb) => ((push = cb), Promise.resolve(() => {})) }, callWS: () => Promise.resolve(settings) };
+  await p._connect();
+  p._tab = 'usages';
+  p._usages = { events: [] };
+  let drawn = 0;
+  p._softRender = () => drawn++;
+  p._hass.callWS = () => answer();
+  const settle = () => new Promise((done) => setTimeout(done));
+  answer = () => Promise.resolve({ events: [] });
+  push(structuredClone(snapshot));
+  await settle();
+  assert.equal(drawn, 1);
+  answer = () => Promise.reject(new Error('gone'));
+  push(structuredClone(snapshot));
+  await settle();
+  assert.equal(drawn, 2);
+  p._tab = 'overview';
+  push(structuredClone(snapshot));
+  assert.equal(drawn, 3);
 });
 
 test('today chart: another tab whose chart has no hit area binds nothing (#132)', () => {

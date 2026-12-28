@@ -34,10 +34,11 @@ energy_hub:
       kind: ev_charger            # ev_charger, heat_pump, heating, climate, water_heater, other (icon and colour)
     heat_pump:
       energy: sensor.heat_pump_energy   # power derived from the energy when no power sensor is given
-      import_price: 0.24          # its own price per kWh drawn from the grid
+      import_price: 0.24          # its own price per kWh drawn from the grid, or an entity that holds it
       separate_meter: true        # on its own meter: no solar reaches it, outside the main contract
+      # solar_after_home: true    # instead: two meters in a row, only the solar the home leaves reaches it
   tariff:
-    import: 0.2016              # flat price when no contract is known
+    import: 0.2016              # flat price when no contract is known, or an entity that holds it (export too)
     export: 0.04
     contract: tempo             # base, hphc, tempo, ejp, zen_weekend, zen_weekend_hc, zen_flex (Tarif EDF: detected)
     kva: 9
@@ -165,6 +166,24 @@ def _notify_target(value: Any) -> str:
     raise vol.Invalid("notify target must be a notify.* entity or action, or persistent_notification.create")
 
 
+PRICE_DOMAINS = ("sensor", "input_number", "number")
+
+
+def _price(value: Any) -> float | str:
+    """A price per kWh, or the entity that holds it (#151)."""
+    if isinstance(value, str) and value.split(".", 1)[0].strip().lower() in PRICE_DOMAINS:
+        return cv.entity_id(value)
+    try:
+        return _finite(0)(value)
+    except vol.Invalid as err:
+        raise vol.Invalid(f"expected a price, or a {', '.join(PRICE_DOMAINS)} entity") from err
+
+
+def _number_or_entity(value: float | str | None) -> tuple[float | None, str | None]:
+    """What ``_price`` accepted, as (price, entity)."""
+    return (None, value) if isinstance(value, str) else (value, None)
+
+
 SHORT_TEXT = vol.All(cv.string, vol.Length(max=120))
 POSITIVE = _finite(0)
 ABOVE_ZERO = _finite(0, min_included=False)
@@ -266,28 +285,42 @@ def _roles(values: dict[str, Any]) -> dict[str, list[str]]:
     return {role: ids for role, value in values.items() if (ids := entity_ids(value))}
 
 
-BATTERY_SCHEMA = vol.Schema(
-    {
-        vol.Optional("name"): cv.string,
-        vol.Optional("soc"): cv.entity_id,
-        vol.Optional("power"): cv.entity_id,
-        vol.Optional("power_sign", default="charge_positive"): vol.In(["charge_positive", "discharge_positive"]),
-        vol.Optional("capacity_kwh"): vol.All(vol.Coerce(float), vol.Range(min=0.1)),
-        # The usable capacity read from a sensor (kWh, Wh or MWh), when the battery reports it; capacity_kwh wins.
-        vol.Optional("capacity"): cv.entity_id,
-        # The energy left in the battery (kWh, Wh): divided by the SoC it gives the capacity when nothing reports it.
-        vol.Optional("remaining_energy"): cv.entity_id,
-        vol.Optional("reserve", default=10): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
-        vol.Optional("soh"): cv.entity_id,
-        vol.Optional("cycles"): cv.entity_id,
-        vol.Optional("temperature"): cv.entity_id,
-        vol.Optional("cells"): cv.string,
-        vol.Optional("cell_temperatures"): cv.string,
-        vol.Optional("cells_per_module"): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        # Where the battery sits: on the inverter's DC bus (hybrid inverter) or on the AC side. Unset: guessed from
-        # the integration that provides it (#47).
-        vol.Optional("coupling"): vol.In(["dc", "ac"]),
-    }
+def _both_powers(value: dict[str, Any]) -> dict[str, Any]:
+    if ("charge_power" in value) != ("discharge_power" in value):
+        raise vol.Invalid("charge_power and discharge_power go together")
+    if "charge_power" in value and "power" in value:
+        raise vol.Invalid("give either power, or charge_power and discharge_power")
+    return value
+
+
+BATTERY_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional("name"): cv.string,
+            vol.Optional("soc"): cv.entity_id,
+            vol.Optional("power"): cv.entity_id,
+            # Two sensors instead of one signed power: what goes in, and what comes out (#153).
+            vol.Optional("charge_power"): cv.entity_id,
+            vol.Optional("discharge_power"): cv.entity_id,
+            vol.Optional("power_sign", default="charge_positive"): vol.In(["charge_positive", "discharge_positive"]),
+            vol.Optional("capacity_kwh"): vol.All(vol.Coerce(float), vol.Range(min=0.1)),
+            # The usable capacity read from a sensor (kWh, Wh or MWh), when the battery reports it; capacity_kwh wins.
+            vol.Optional("capacity"): cv.entity_id,
+            # The energy left in the battery (kWh, Wh): divided by the SoC it gives the capacity nothing else reports.
+            vol.Optional("remaining_energy"): cv.entity_id,
+            vol.Optional("reserve", default=10): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+            vol.Optional("soh"): cv.entity_id,
+            vol.Optional("cycles"): cv.entity_id,
+            vol.Optional("temperature"): cv.entity_id,
+            vol.Optional("cells"): cv.string,
+            vol.Optional("cell_temperatures"): cv.string,
+            vol.Optional("cells_per_module"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+            # Where the battery sits: on the inverter's DC bus (hybrid inverter) or on the AC side. Unset: guessed from
+            # the integration that provides it (#47).
+            vol.Optional("coupling"): vol.In(["dc", "ac"]),
+        }
+    ),
+    _both_powers,
 )
 
 CONSUMER_KINDS = ("ev_charger", "heat_pump", "heating", "climate", "water_heater", "other")
@@ -299,6 +332,12 @@ def _power_or_energy(value: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
+def _one_meter(value: dict[str, Any]) -> dict[str, Any]:
+    if value.get("separate_meter") and value.get("solar_after_home"):
+        raise vol.Invalid("separate_meter (no solar) and solar_after_home exclude each other")
+    return value
+
+
 CONSUMER_SCHEMA = vol.All(
     vol.Schema(
         {
@@ -306,11 +345,14 @@ CONSUMER_SCHEMA = vol.All(
             vol.Optional("power"): cv.entity_id,
             vol.Optional("energy"): cv.entity_id,
             vol.Optional("kind", default="other"): vol.In(CONSUMER_KINDS),
-            vol.Optional("import_price"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+            vol.Optional("import_price"): _price,
             vol.Optional("separate_meter", default=False): cv.boolean,
+            # Between the grid's meter and the home's (two meters in a row): served once the home is (#154).
+            vol.Optional("solar_after_home", default=False): cv.boolean,
         }
     ),
     _power_or_energy,
+    _one_meter,
 )
 
 
@@ -425,8 +467,8 @@ YAML_SCHEMA = vol.Schema(
         vol.Optional(CONF_STRINGS, default=list): vol.All([UNIT_SCHEMA], vol.Length(max=200)),
         vol.Optional(CONF_TARIFF, default=dict): vol.Schema(
             {
-                vol.Optional("import"): _finite(0),
-                vol.Optional("export", default=0.04): _finite(0),
+                vol.Optional("import"): _price,
+                vol.Optional("export", default=0.04): _price,
                 vol.Optional("currency", default="EUR"): SHORT_TEXT,
                 vol.Optional("contract"): vol.In(CONTRACTS),
                 vol.Optional("kva"): vol.All(vol.Coerce(int), vol.Range(min=3, max=36)),
@@ -464,6 +506,8 @@ class BatteryConfig:
     soc: str | None = None
     power: str | None = None
     charge_positive: bool = True
+    charge_power: str | None = None
+    discharge_power: str | None = None
     capacity_kwh: float | None = None
     capacity: str | None = None
     remaining_energy: str | None = None
@@ -486,7 +530,10 @@ class ConsumerConfig:
     kind: str = "other"
     # Price of the kWh it draws from the grid (None: the contract's), and whether it has its own meter.
     import_price: float | None = None
+    # The entity that holds that price, when it is not a number.
+    price_entity: str | None = None
     separate_meter: bool = False
+    solar_after_home: bool = False
 
 
 @dataclass(slots=True)
@@ -547,6 +594,9 @@ class HubConfig:
     import_price: float = 0.2016
     # Whether that flat price was given (not the default): the costs of a home without a contract rely on it.
     import_price_set: bool = False
+    # The entities that hold the flat prices, when they are not numbers: the coordinator keeps the prices up to date.
+    import_entity: str | None = None
+    export_entity: str | None = None
     # Price of a unit of the water and gas meters, by kind.
     meter_prices: dict[str, float] = field(default_factory=dict)
     # The rest of their contract: subscription a year, tiers [{up_to, price}], price_kwh and kwh_per_m3 of the gas.
@@ -674,9 +724,12 @@ def parse(raw: dict[str, Any] | None, options: dict[str, Any] | None = None) -> 
     options = options or {}
     data = YAML_SCHEMA(dict(raw or {}))
     tariff = data[CONF_TARIFF] or YAML_SCHEMA({})[CONF_TARIFF]
-    price_set = "import" in tariff
+    # A price held by an entity counts as given once the coordinator has read it.
+    price_set = "import" in tariff and not isinstance(tariff["import"], str)
     _check_tariff(tariff)
     tariff = {"import": 0.2016, "export": 0.04, "currency": "EUR", **tariff}
+    import_price, import_entity = _number_or_entity(tariff["import"])
+    export_price, export_entity = _number_or_entity(tariff["export"])
     inst = {
         "subsidy": 0.0,
         "inverter_replacement_cost": 1400.0,
@@ -713,6 +766,7 @@ def parse(raw: dict[str, Any] | None, options: dict[str, Any] | None = None) -> 
                     )
                     if tariff.get(key)
                 },
+                **({"export_price": export_entity} if export_entity else {}),
                 **data[CONF_ENTITIES],
                 **(options.get(CONF_ENTITIES) or {}),
             }
@@ -724,6 +778,8 @@ def parse(raw: dict[str, Any] | None, options: dict[str, Any] | None = None) -> 
                 soc=b.get("soc"),
                 power=b.get("power"),
                 charge_positive=b.get("power_sign", "charge_positive") == "charge_positive",
+                charge_power=b.get("charge_power"),
+                discharge_power=b.get("discharge_power"),
                 capacity_kwh=b.get("capacity_kwh"),
                 capacity=b.get("capacity"),
                 remaining_energy=b.get("remaining_energy"),
@@ -747,8 +803,10 @@ def parse(raw: dict[str, Any] | None, options: dict[str, Any] | None = None) -> 
                 power=c.get("power"),
                 energy=c.get("energy"),
                 kind=c.get("kind", "other"),
-                import_price=c.get("import_price"),
+                import_price=_number_or_entity(c.get("import_price"))[0],
+                price_entity=_number_or_entity(c.get("import_price"))[1],
                 separate_meter=c.get("separate_meter", False),
+                solar_after_home=c.get("solar_after_home", False),
             )
             for key, c in data[CONF_CONSUMERS].items()
         ],
@@ -756,13 +814,15 @@ def parse(raw: dict[str, Any] | None, options: dict[str, Any] | None = None) -> 
         forecast=list(data[CONF_FORECAST]),
         panels=_units(_declared(options, CONF_PANELS, data[CONF_PANELS])),
         strings=_units(_declared(options, CONF_STRINGS, data[CONF_STRINGS])),
-        import_price=tariff["import"],
+        import_price=0.2016 if import_price is None else import_price,
         import_price_set=price_set,
+        import_entity=import_entity,
+        export_entity=export_entity,
         meter_prices={kind: _unit_price(contract) for kind, contract in contracts.items()},
         meter_contracts={
             kind: {k: v for k, v in contract.items() if k != "price"} for kind, contract in contracts.items()
         },
-        export_price=tariff["export"],
+        export_price=0.04 if export_price is None else export_price,
         currency=tariff["currency"],
         contract=tariff.get("contract"),
         kva=tariff.get("kva"),

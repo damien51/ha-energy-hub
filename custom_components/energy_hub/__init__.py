@@ -24,7 +24,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
 
-from . import household
+from . import household, views
 from .actions import async_setup_actions
 from .config import HOUSEHOLD_SCHEMA, INSTALLATION_SCHEMA, ROLES, YAML_SCHEMA, entity_ids, parse
 from .const import (
@@ -231,6 +231,8 @@ def _check_read(connection: websocket_api.ActiveConnection, coordinator: EnergyH
     if permissions.access_all_entities(POLICY_READ):
         return
     ids = set(coordinator.installation.entity_ids())
+    if coordinator.cfg.import_entity:
+        ids.add(coordinator.cfg.import_entity)
     if coordinator.cfg.tank and (level := coordinator.cfg.tank.get("level")):
         ids.add(level)
     ids.update(d["entity"] for d in coordinator.cfg.surplus if d.get("entity"))
@@ -625,13 +627,27 @@ def settings_payload(
                 "name": b.name,
                 "soc": b.soc,
                 "power": b.power,
+                **(
+                    {"charge_power": b.charge_power, "discharge_power": b.discharge_power}
+                    if b.charge_power and b.discharge_power and not b.power
+                    else {}
+                ),
                 "capacity_kwh": b.capacity_kwh,
                 "reserve": b.reserve,
                 "cells": len(b.cells),
             }
             for b in inst.batteries
         ],
-        "tariff": {"import": cfg.import_price, "export": cfg.export_price, "currency": cfg.currency},
+        "tariff": {
+            "import": None if cfg.import_entity and not cfg.import_price_set else cfg.import_price,
+            "export": cfg.export_price,
+            "currency": cfg.currency,
+            # A contract without a price in the grid (a power it is not sold at): the flat price applies.
+            **({"flat": True} if views.contract(cfg, inst)["contract"] and not views.contract_offer(cfg, inst) else {}),
+            # The entities that hold these prices, when they are not numbers.
+            **({"import_entity": cfg.import_entity} if cfg.import_entity else {}),
+            **({"export_entity": cfg.export_entity} if cfg.export_entity else {}),
+        },
         "view": cfg.view,
         "budget": cfg.budget,
         "budgets": cfg.budgets,
@@ -725,6 +741,10 @@ def settings_yaml(cfg, inst) -> str:
             for attr in ("soc", "power"):
                 if getattr(b, attr):
                     lines.append(f"      {attr}: {getattr(b, attr)}")
+            if b.power and not b.charge_positive:
+                lines.append("      power_sign: discharge_positive")
+            if b.charge_power and b.discharge_power and not b.power:
+                lines += [f"      charge_power: {b.charge_power}", f"      discharge_power: {b.discharge_power}"]
             if b.capacity_kwh:
                 lines.append(f"      capacity_kwh: {b.capacity_kwh:g}")
             elif b.capacity_entity:
@@ -757,10 +777,12 @@ def settings_yaml(cfg, inst) -> str:
                 if getattr(c, attr):
                     lines.append(f"      {attr}: {getattr(c, attr)}")
             lines.append(f"      kind: {c.kind}")
-            if c.import_price is not None:
-                lines.append(f"      import_price: {c.import_price:g}")
+            if c.price_entity or c.import_price is not None:
+                lines.append(f"      import_price: {c.price_entity or format(c.import_price, 'g')}")
             if c.separate_meter:
                 lines.append("      separate_meter: true")
+            if c.solar_after_home:
+                lines.append("      solar_after_home: true")
     if cfg.surplus:
         lines.append("  surplus:")
         for d in cfg.surplus:
@@ -776,7 +798,11 @@ def settings_yaml(cfg, inst) -> str:
     if inst.excluded:
         lines.append("  ignore:")
         lines += [f"    - {e}" for e in sorted(inst.excluded)]
-    lines += ["  tariff:", f"    import: {cfg.import_price:g}", f"    export: {cfg.export_price:g}"]
+    lines += [
+        "  tariff:",
+        f"    import: {cfg.import_entity or format(cfg.import_price, 'g')}",
+        f"    export: {cfg.export_entity or format(cfg.export_price, 'g')}",
+    ]
     if contract := cfg.contract or inst.tariff.get("contract"):
         lines.append(f"    contract: {contract}")
     if kva := cfg.kva or inst.tariff.get("kva"):

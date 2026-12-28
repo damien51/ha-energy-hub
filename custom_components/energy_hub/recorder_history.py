@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import EnergyConverter, VolumeConverter
 
+from .analytics.planning import unit_factor
 from .config import HubConfig
 from .const import DAYS_KEPT
 from .history import METERS, History, HourTotals, recorder_days
@@ -101,6 +102,7 @@ def hours_from_statistics(
     grid_export_positive: bool = False,
     price_at: Callable[[datetime], float | None] | None = None,
     volume_factors: dict[str, float] | None = None,
+    price_factors: dict[str, float] | None = None,
 ) -> dict[float, HourTotals]:
     """Hourly totals keyed by their start (UTC timestamp) from the rows of ``statistics_during_period`` (energy
     ``change``, power and price ``mean``)."""
@@ -149,10 +151,10 @@ def hours_from_statistics(
                 (hour.batt_in if side == "in" else hour.batt_out)[name] = row["change"]
     for hour, row in rows(ids.get("import_price", [])):
         if row.get("mean") is not None:
-            hour.import_price = row["mean"]
+            hour.import_price = row["mean"] * (price_factors or {}).get("import_price", 1.0)
     for hour, row in rows(ids.get("export_price", [])):
         if row.get("mean") is not None:
-            hour.export_price = row["mean"]
+            hour.export_price = row["mean"] * (price_factors or {}).get("export_price", 1.0)
     if price_at is not None:
         for t, hour in hours.items():
             if hour.import_price is None:
@@ -207,6 +209,11 @@ async def async_rebuild(hass: HomeAssistant, history: History, inst: Installatio
             price_at=price_at,
             volume_factors={
                 k: _volume_factor(hass, ids[f"meter:{k}"][0]) for k in ("water", "gas") if f"meter:{k}" in ids
+            },
+            price_factors={
+                k: unit_factor(state.attributes.get("unit_of_measurement"))
+                for k in ("import_price", "export_price")
+                if k in ids and (state := hass.states.get(ids[k][0]))
             },
         )
         grid_expected = any(k in ids for k in ("import", "export", "grid_power"))

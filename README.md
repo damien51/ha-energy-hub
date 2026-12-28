@@ -215,8 +215,8 @@ energy_hub:
       azimuth: 190        # degrees, 180 = south
   inverter_max_kw: 4.2    # inverter AC maximum (for clipping)
   tariff:
-    import: 0.2016        # price per kWh bought
-    export: 0.04          # price per kWh sold
+    import: 0.2016        # price per kWh bought, or an entity: input_number.my_price
+    export: 0.04          # price per kWh sold, or an entity too
   installation:           # for the payback
     cost: 9800
     commissioned: 2023-04-12
@@ -289,6 +289,8 @@ energy_hub:
       soc: sensor.battery_state_of_capacity
       power: sensor.battery_charge_discharge_power
       power_sign: charge_positive # or discharge_positive
+      # charge_power: sensor.battery_charging        # instead of power, when the battery
+      # discharge_power: sensor.battery_discharging  # gives two sensors, one per direction
       capacity_kwh: 15            # fixed capacity, or read from a sensor:
       # capacity: sensor.battery_capacity           # kWh, Wh or MWh
       # remaining_energy: sensor.battery_kwh_remaining   # capacity = energy left / charge
@@ -308,8 +310,9 @@ energy_hub:
     heat_pump:
       name: Heat pump
       energy: sensor.heat_pump_energy
-      import_price: 0.24          # its own price per kWh (default: the contract's)
+      import_price: 0.24          # its own price per kWh, or an entity (default: the contract's)
       separate_meter: true        # on its own meter: no solar, outside the main contract
+      # solar_after_home: true    # instead: two meters in a row, only the solar the home leaves reaches it
   panels:                         # panels / micro-inverter inputs no profile finds, or roof positions
     - name: TM 1
       power: sensor.solar_tm_l2000m_pv1_power
@@ -330,8 +333,8 @@ energy_hub:
   ignore:                         # entities never read
     - sensor.zendure_ac_input
   tariff:
-    import: 0.2016                # price per kWh bought, when no contract is known
-    export: 0.04                  # price per kWh sold, when no export_price entity is set
+    import: 0.2016                # price per kWh bought, or an entity, when no contract is known
+    export: 0.04                  # price per kWh sold, or an entity, when no export_price entity is set
     currency: EUR
     contract: tempo               # base, hphc, tempo, ejp, zen_weekend, zen_weekend_hc, zen_flex
     kva: 9                        # subscribed power
@@ -535,7 +538,7 @@ Every 30 seconds, Energy Hub reads your sensors, stores the readings locally (mo
 | **Totals of the supplier** | Veolia Compteur counts the month and the year itself; they are shown beside the sum of the days published, only while they are those of the current month. |
 | **Water bills** | Read from Veolia Compteur when its option "Factures et mensualisation" is on, for administrators only: they are in no snapshot, sensor or history of Energy Hub. The entities of Veolia Compteur themselves stay visible to whoever can open them in Home Assistant. |
 | **Past days** | Rebuilt once from the recorder's hourly statistics (solar, grid, batteries, water, gas) back to `commissioned`: daily totals for the Finances and Production tabs; a day Energy Hub recorded is never replaced. **Settings → Tariffs → History** runs it again. |
-| **Large consumers** | They get their share of solar at each moment; on a separate meter, none, and their energy is priced at their own tariff. The devices counted inside another one are shown under it only: they are in no total, since their energy is already in their parent's. |
+| **Large consumers** | They get their share of solar at each moment; on a separate meter, none, and their energy is priced at their own tariff; with `solar_after_home`, what the home leaves. The devices counted inside another one are shown under it only: they are in no total, since their energy is already in their parent's. |
 | **Offer comparator** | A year of grid usage, per half hour, priced under each offer (off-peak hours, weekends, Tempo days…). EDF prices are built in and updated by release. |
 | **Payback** | Self-consumed energy at the price you would have paid, plus exported energy at its selling price, projected with price rise, panel ageing and one inverter replacement. |
 
