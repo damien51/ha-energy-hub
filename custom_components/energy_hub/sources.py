@@ -192,6 +192,8 @@ class BatterySource:
     # Sources with an unsigned battery power give charge and discharge as two positive sensors instead.
     charge_power: str | None = None
     discharge_power: str | None = None
+    dc_input: str | None = None
+    ac_input: str | None = None
     capacity_kwh: float | None = None
     capacity_entity: str | None = None
     # The energy left in the battery (kWh): with the SoC it gives the capacity when nothing reports it (FoxESS #34).
@@ -365,6 +367,8 @@ class Installation:
                     b.power,
                     b.charge_power,
                     b.discharge_power,
+                    b.dc_input,
+                    b.ac_input,
                     b.soh,
                     b.cycles,
                     b.temperature,
@@ -533,6 +537,8 @@ def _apply_profile(
                 charge_positive=profile.signs.get("battery_power", "charge_positive") == "charge_positive",
                 charge_power=_first(profile.battery.get("charge_power", []), ids),
                 discharge_power=_first(profile.battery.get("discharge_power", []), ids),
+                dc_input=_first(profile.battery.get("dc_input", []), ids),
+                ac_input=_first(profile.battery.get("ac_input", []), ids),
                 capacity_entity=_first(profile.battery.get("capacity", []), ids),
                 remaining_energy=_first(profile.battery.get("remaining_energy", []), ids),
                 soh=_first(profile.battery.get("soh", []), ids),
@@ -554,6 +560,7 @@ def _apply_profile(
                     battery.power,
                     battery.charge_power,
                     battery.discharge_power,
+                    battery.ac_input,
                     battery.soh,
                     battery.cycles,
                 )

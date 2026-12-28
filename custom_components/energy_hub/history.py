@@ -49,6 +49,8 @@ class BatteryReading:
     cells_per_module: int | None = None
     # Modules of the battery, when the integration exposes them: name, soc, voltage, temperature.
     modules: list[dict[str, Any]] = field(default_factory=list)
+    dc_input_kw: float | None = None
+    ac_input_kw: float | None = None
 
 
 @dataclass(slots=True)

@@ -281,7 +281,7 @@ export const ehHomeOverview = (p) => {
   const H = p._data.home;
   const rows = H.ranking[p._period] || H.ranking.today;
   const kwh = rows.reduce((a, r) => a + (r.kwh || 0), 0);
-  return `${ehMoment(p, ehAdviceText(p))}${ehAppliances(p)}${ehHomeFlow(p)}${ehHomeTiles(p)}${ehLookAt(p)}${ehDaySection(p)}${ehRankingBox(p, p._t('hv.draws'), rows, `${p._t(`periods.${p._period}`)} · ${p._kwh(kwh)}`)}`;
+  return `${ehMoment(p, ehAdviceText(p))}${ehAppliances(p)}${p._flowCard(ehHomeFlow)}${ehHomeTiles(p)}${ehLookAt(p)}${ehDaySection(p)}${ehRankingBox(p, p._t('hv.draws'), rows, `${p._t(`periods.${p._period}`)} · ${p._kwh(kwh)}`)}`;
 };
 
 // Shared tabs also work alongside the solar overview without changing the type of home.

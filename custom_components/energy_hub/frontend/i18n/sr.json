@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Сажет приказ",
     "detailed": "Детаљан ток",
+    "all_devices": "Сви уређаји ({n})",
+    "fewer_devices": "Мање уређаја",
     "refresh": "Освежи",
     "panel": "панел",
     "best_panel": "Најбољи панел данас",

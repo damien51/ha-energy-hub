@@ -836,6 +836,7 @@ main[data-view=planner]{--pl-low:#159c7a;--pl-normal:#a7b6c8}
 .ui-pv{top:0;left:50%;transform:translateX(-50%);flex-direction:row;gap:10px;justify-content:center;max-width:60%;padding:8px 18px;min-width:30%;text-align:left}
 .ui-grid,.ui-storage{top:58%;transform:translateY(-50%)}.ui-storage{left:4%}.ui-grid{right:4%}
 .ui-house{left:50%;top:58%;transform:translate(-50%,-34%);width:35%;max-width:210px;gap:0}
+.ui-flow.no-pv{height:clamp(171px,19cqw,243px)}.no-pv :is(.ui-grid,.ui-storage,.ui-house){top:44.7%}
 .ui-house .ui-art{width:100%;margin-bottom:1px}.ui-house strong{font-size:clamp(23px,5cqw,32px);letter-spacing:-1px}
 @container flow (width < 490px){.ui-node{min-width:28%;padding:8px 3px}.ui-storage{left:0}.ui-grid{right:0}.ui-pv{padding:7px 14px}.ui-node .t1{font-size:12px}.ui-node strong{font-size:18px}}
 @container flow (width < 315px){.ui-node strong{font-size:16px}.ui-house strong{font-size:19px}.ui-node .pa{width:28px;height:28px}}
@@ -948,11 +949,25 @@ details[data-ui-open] summary{font-size:13px;color:var(--action);cursor:pointer;
 .ov-layout .ui-load .pa{width:34px;height:34px}
 .ov-active{width:100%;text-align:start;background:none;border:0;border-top:1px solid var(--edge);font:inherit;color:var(--ink);box-sizing:border-box}
 button.ov-active{cursor:pointer}
-.ov-active .ov-name{flex:1;min-width:0}
-.ov-active .hint{display:block;margin-top:2px}
+.ov-feed{display:block;width:12px;height:26px;margin:0 auto 4px}
+.ov-loads{container-type:inline-size}
+.ov-loads>button{display:flex;margin:6px auto 0}
+.ov-loads>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+@container (max-width:635px){.ov-loads>div{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (max-width:475px){.ov-loads>div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:293px){.ov-loads>div{grid-template-columns:1fr}}
+.ov-loads .ov-active{display:grid;grid-template-columns:17px minmax(0,1fr);gap:1px 4px;padding:2px 6px;border:1px solid var(--edge);border-radius:9px;background:var(--soft);font-size:12px;line-height:15px;min-width:0;min-height:48px}
+.ov-loads .ov-active .pa{width:17px;height:17px;padding:0}
+.ov-loads .ov-active b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-loads .ov-values{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:3px;flex-wrap:wrap}
+.ov-loads .ov-active strong{font-size:15px;line-height:16px;color:var(--muted)}
+.ov-loads .ov-active .hint{margin:0;font-size:11px;line-height:13px;white-space:nowrap}
+.ov-loads .ov-active.is-running{background:color-mix(in srgb,var(--success-color,#43a047) 10%,var(--surface));border-color:color-mix(in srgb,var(--success-color,#43a047) 48%,var(--edge))}
+.ov-loads .is-running strong{color:var(--ink)}
+.ov-loads .is-running strong::before{content:"";display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:var(--success-color,#43a047);vertical-align:middle}
+.ov-loads button.ov-active:hover{border-color:var(--action)}
 .ov-active strong,.ov-layout .ui-reading{white-space:nowrap}
-.ov-active>.ic{color:var(--muted)}
-.ov-active:hover>.ic,.ov-card:hover>.ov-go{color:var(--action)}
+.ov-card:hover>.ov-go{color:var(--action)}
 .ov-side{align-content:start}
 .box.ov-stats{padding:0;overflow:hidden}
 .ov-stats .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--edge)}
@@ -995,7 +1010,6 @@ button.ov-active{cursor:pointer}
   .ov-layout:not(.ov-detailed) :is(.ov-top,.ov-bottom:has(>:nth-child(2))){grid-template-columns:var(--ov-columns)}
   .ov-layout:not(.ov-detailed) .ov-top .ui-diagram{display:flex;flex-direction:column;align-self:stretch}
   .ov-layout .ui-flow{margin-block:auto;flex:1 0 auto;max-height:335px}
-  .ov-layout .ov-active{margin-top:6px}
   .ov-detailed .ov-stats .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @container hub (width < 900px){
@@ -1014,8 +1028,7 @@ button.ov-active{cursor:pointer}
   .ov-stats .kpi{padding:11px 9px}
   .ov-stats .k1{font-size:11.5px;gap:5px}
   .ov-stats .k1 .pa{width:21px;height:21px}
-  .ov-active,.ov-card .ui-load{font-size:13px;gap:8px}
-  .ov-active strong{font-size:18px}
+  .ov-card .ui-load{font-size:13px;gap:8px}
   .ov-go{padding:15px 11px}
   .ov-layout .ui-chart .hd{gap:6px}
   .ov-layout .ui-chart-mode{font-size:11.5px}

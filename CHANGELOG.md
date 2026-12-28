@@ -3,6 +3,8 @@
 ## 2.4.0 - 2026-12-28
 
 ### Features
+- **Overview**: the compact flow around the house shows a tile per device, and is also there without solar panels, with the **−** and **+** buttons (#149).
+- **Energy flow**: for a single SolarFlow, the share of the charge that comes from the sun follows its AC and DC inputs (#149).
 - **Energy flow**: the devices counted inside a large consumer in the Energy dashboard (a dishwasher behind a sub-panel) are drawn under it, the four largest first (#136).
 - **Energy flow**: each large consumer tells the share of its energy of the day that was solar (#136).
 

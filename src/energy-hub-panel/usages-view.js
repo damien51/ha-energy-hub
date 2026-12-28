@@ -326,30 +326,42 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
       ${active ? `<path class="ui-pulse" d="${path}" stroke="${paint}" stroke-width="4" vector-effect="non-scaling-stroke" style="animation-direction:${kw < 0 ? 'reverse' : 'normal'};animation-duration:${Math.max(.7, 2.4 - Math.abs(kw) * .3)}s"/>` : ''}</g>`;
   };
   const gridState = grid < -.02 ? 'exporting' : grid > .02 ? 'importing' : 'idle';
-  const main = cons.find(c => Number.isFinite(c.kw) && c.kw > .02);
-  let active = '';
-  if (main) {
-    const [colour, icon] = ehOverviewBadge(main);
-    const today = main.kwh == null ? '' : `${p._kwh(main.kwh)} ${p._t('today')}`;
-    const tag = canOpen ? 'button' : 'div';
-    active = `<${tag} class="ui-load ov-active"${canOpen ? ' data-tab="consumption"' : ''}>
-      <span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 20)}</span><span class="ov-name"><b>${ehEsc(main.name)}</b>
-      <span class="hint">${ehEsc(today || p._t('us.running'))}</span></span><strong>${ehMeasure(p._kw2(main.kw))}</strong>${canOpen ? ehIcon('chevron-right', 16) : ''}</${tag}>`;
+  // Freeze positions after first appearance. A standby reading must not remove a row.
+  const day = p._data.generated?.slice(0, 10);
+  if (!p._loadOrder || p._loadDay !== day) {
+    p._loadDay = day;
+    p._loadOrder = new Set();
+    p._showAllLoads = false;
   }
+  const current = new Map(cons.map(c => [c.key, c]));
+  const running = c => c.kw >= .02;
+  for (const c of cons.filter(c => running(c) || c.kwh >= .05).sort((a,b) => (b.kwh || 0) - (a.kwh || 0))) p._loadOrder.add(c.key);
+  const list = [...p._loadOrder].map(key => current.get(key)).filter(Boolean);
+  const toggle = list.length > 8 ? `<button type="button" class="ui-mode" data-loads-toggle aria-expanded="${!!p._showAllLoads}">${ehEsc(p._showAllLoads ? p._t('ui.fewer_devices') : p._t('ui.all_devices', { n: list.length }))}</button>` : '';
+  const active = list.slice(0, p._showAllLoads ? list.length : 8).map(main => {
+    const [colour, icon] = ehOverviewBadge(main);
+    const today = p._kwh(main.kwh);
+    const tag = canOpen ? 'button' : 'div';
+    const power = Number.isFinite(main.kw) ? `${main.power ? '' : '≈ '}${p._w(main.kw * 1000)}` : '—';
+    return `<${tag} data-key="${ehEsc(main.key)}" class="ui-load ov-active${running(main) ? ' is-running' : ''}"${canOpen ? ' data-tab="consumption"' : ''}>
+      <span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 17)}</span><b title="${ehEsc(main.name)}">${ehEsc(main.name)}</b>
+      <span class="ov-values"><strong>${ehMeasure(power)}</strong><span class="hint" title="${ehEsc(p._t('today'))}">${ehEsc(today)}</span></span></${tag}>`;
+  }).join('');
   const produced = p._data.today?.pv_kwh;
   const batteryInk = L.battery_kw < -.05 ? EH_BLUE : EH_TEAL;
-  return `<div class="ui-flow">
-    <svg viewBox="0 0 360 224" preserveAspectRatio="none" fill="none" stroke-linecap="round" aria-hidden="true">
-      ${wire('M180 48 V134', pvHome, EH_AMBER)}
+  // Without solar, the drawing starts lower: no room is kept for the solar node.
+  return `<div class="ui-flow${p._data.home ? ' no-pv' : ''}">
+    <svg viewBox="${p._data.home ? '0 54 360 170' : '0 0 360 224'}" preserveAspectRatio="none" fill="none" stroke-linecap="round" aria-hidden="true">
+      ${p._data.home ? '' : wire('M180 48 V134', pvHome, EH_AMBER)}
       ${fleet && pvBattery > 0 ? wire('M156 35 Q47 35 47 120', pvBattery, EH_TEAL) : ''}
       ${fleet ? wire('M175 130 H46', homeBattery, homeBattery < 0 ? EH_BLUE : EH_TEAL) : ''}
       ${wire('M316 130 H184', grid, EH_BLUE)}
     </svg>
-    ${node('ui-pv','white-balance-sunny',EH_AMBER,p._t('solar'),p._kw(L.pv_kw),produced == null ? '' : `${p._kwh(produced)} ${p._t('today')}`)}
+    ${p._data.home ? '' : node('ui-pv','white-balance-sunny',EH_AMBER,p._t('solar'),p._kw(L.pv_kw),produced == null ? '' : `${p._kwh(produced)} ${p._t('today')}`)}
     ${fleet ? node('ui-storage','battery-70',batteryInk,battName,fleet.soc == null ? '–' : p._pct(fleet.soc / 100),full || battState,socBar) : ''}
     <div class="ui-house">${ehIllustration(p, 'overview')}<div>${ehEsc(p._t('home'))}</div><strong>${ehMeasure(p._kw(L.load_kw))}</strong></div>
     ${node('ui-grid','transmission-tower',EH_BLUE,p._t('grid'),p._kw(L.grid_kw),L.grid_kw == null ? '' : p._t(gridState))}
-    </div>${active}`;
+    </div>${active ? `<svg class="ov-feed" viewBox="0 0 12 26" fill="none" aria-hidden="true">${wire('M6 0 V26', L.load_kw || 0, EH_TEAL)}</svg><div class="ov-loads"><div>${active}</div>${toggle}</div>` : ''}`;
 }
 
 export function ehDeviceList(p) {

@@ -974,3 +974,16 @@ test('the sub-tabs are the same row of pills, first in the page, on every view t
     }
   }
 });
+
+test('the flow without solar: a link per consumer in its colour, and the compact house without a solar node', () => {
+  const p = panel('home');
+  const wide = render(p, 'overview').split('class="flow-portrait"')[0];
+  const cards = wide.match(/class="node cnode"/g).length;
+  assert.ok(cards > 1);
+  assert.equal(new Set([...wide.matchAll(/d="(M\d+ 72 C[^"]+ 108)"/g)].map((m) => m[1])).size, cards);
+  p._uiCompact = true;
+  const compact = render(p, 'overview');
+  assert.match(compact, /class="ui-flow no-pv"/);
+  assert.doesNotMatch(compact, /ui-node ui-pv/);
+  assert.match(compact, /class="ui-node ui-grid"/);
+});

@@ -32,6 +32,8 @@ async def test_zendure_children(hass: HomeAssistant) -> None:
         parent = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(PLATFORM, name)}, name=name)
         sensor(parent, "electric_level", 60, "%")
         sensor(parent, "pack_input_power", 500, "W")
+        sensor(parent, "solar_input_power", 320 if name == "east" else 500, "W")
+        sensor(parent, "grid_input_power", 0.18 if name == "east" else 0, "kW")
         pack = devices.async_get_or_create(
             config_entry_id=entry.entry_id,
             identifiers={(PLATFORM, f"pack_{name}")},
@@ -59,6 +61,8 @@ async def test_zendure_children(hass: HomeAssistant) -> None:
     assert len(reading.batteries) == 2
     for source, battery in zip(inst.batteries, reading.batteries, strict=True):
         assert battery.power_kw == 0.5
+        assert battery.dc_input_kw == (0.32 if source.name == "east" else 0.5)
+        assert battery.ac_input_kw == (0.18 if source.name == "east" else 0)
         assert not battery.cells
         assert battery.modules == [
             {

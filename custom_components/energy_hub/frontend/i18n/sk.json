@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Kompaktné zobrazenie",
     "detailed": "Podrobný tok",
+    "all_devices": "Všetky zariadenia ({n})",
+    "fewer_devices": "Menej zariadení",
     "refresh": "Obnoviť",
     "panel": "panel",
     "best_panel": "Najlepší panel dnes",

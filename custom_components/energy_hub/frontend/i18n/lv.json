@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Kompaktais skats",
     "detailed": "Detalizēta plūsma",
+    "all_devices": "Visas ierīces ({n})",
+    "fewer_devices": "Mazāk ierīču",
     "refresh": "Atsvaidzināt",
     "panel": "panelis",
     "best_panel": "Šodienas labākais panelis",

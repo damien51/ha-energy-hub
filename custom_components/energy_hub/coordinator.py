@@ -648,6 +648,8 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     cell_temps=[v for v in (_temp_c(get(e)) for e in b.cell_temperatures) if v is not None],
                     cells_per_module=b.cells_per_module,
                     modules=[_module_reading(self.hass, module) for module in b.modules],
+                    dc_input_kw=self.power_of(b.dc_input),
+                    ac_input_kw=self.power_of(b.ac_input),
                 )
             )
         batt = sum(b.power_kw or 0.0 for b in batteries)

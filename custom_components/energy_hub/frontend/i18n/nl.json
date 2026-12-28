@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Compacte weergave",
     "detailed": "Gedetailleerde stroom",
+    "all_devices": "Alle apparaten ({n})",
+    "fewer_devices": "Minder apparaten",
     "refresh": "Vernieuwen",
     "panel": "paneel",
     "best_panel": "Beste paneel vandaag",

@@ -618,6 +618,58 @@ test('the solar surplus charges the battery straight from the solar node (#76)',
   assert.ok(motion(blind, 'M250 187 L210 187').length);
 });
 
+test('SolarFlow AC input can be rooftop solar, and direct DC can charge during imports', () => {
+  const p = panel();
+  const battery = { dc_input_kw: .32, ac_input_kw: .4 };
+  p._data.batteries.items = [battery];
+  const homeCharge = () => p._flow(true).includes('class="ui-pulse" d="M175 130 H46"');
+  p._data.live = { pv_kw: 1.5, load_kw: .86, battery_kw: .72, grid_kw: 0 };
+  assert.equal(homeCharge(), false);
+  p._data.live.grid_kw = .08;
+  assert.equal(homeCharge(), true);
+  p._data.live = { pv_kw: .32, load_kw: .6, battery_kw: .32, grid_kw: .6 };
+  battery.ac_input_kw = 0;
+  assert.equal(homeCharge(), false);
+  // Both layouts: all PV goes to storage, so none supplies the home.
+  const homeShares = () => p._flow().split('<section class="flow-portrait"').map(view =>
+    view.match(/Home(?:(?!<\/foreignObject>|fp-card)[\s\S])*?(\b\d+ % solar)/)?.[1]);
+  assert.deepEqual(homeShares(), ['0 % solar', '0 % solar']);
+  battery.ac_input_kw = null;
+  assert.equal(homeCharge(), true);
+  assert.deepEqual(homeShares(), ['53 % solar', '53 % solar']);
+});
+
+test('compact flow shows all active and used loads, with stable positions, without counting children twice', () => {
+  const p = panel();
+  p._data.consumers = [0, 1, 2, 3, 4, 5].map(i => ({ ...snapshot.consumers[0], key: `c${i}`, name: `Load ${i}`, kw: 0, kwh: i }));
+  p._data.consumers[0].kwh = .02;
+  p._data.consumers[1].kw = .005;
+  p._data.sub_consumers = [{ ...p._data.consumers[1], key: 'plug', parent: 'c1', name: 'Child' }];
+  const html = p._flow(true);
+  assert.equal(html.match(/class="ui-load ov-active/g)?.length, 5);
+  assert.ok(html.indexOf('Load 1') > html.indexOf('Load 5'));
+  assert.doesNotMatch(html, /is-running/);
+  // Successive pushes: standby fluctuates, the largest live draw changes hands
+  // and a daily ranking changes. Neither membership nor positions should change.
+  const keys = view => [...view.matchAll(/data-key="([^"]+)" class="ui-load ov-active/g)].map(m => m[1]);
+  const initial = keys(html);
+  assert.deepEqual(initial, ['c5', 'c4', 'c3', 'c2', 'c1']);
+  for (const [idle, first, second] of [[.004, .6, .1], [0, .1, .7], [.001, 0, 0]]) {
+    p._data.consumers[0].kw = idle;
+    p._data.consumers[1].kw = first;
+    p._data.consumers[2].kw = second;
+    p._data.consumers[1].kwh = 6;
+    assert.deepEqual(keys(p._flow(true)), initial);
+  }
+  p._data.consumers[0].kw = .02;
+  assert.match(p._flow(true, true), /is-running" data-tab="consumption"/);
+  p._data.consumers[0].kw = 0;
+  assert.match(p._flow(true), /Load 0/);
+  p._data.generated = '2030-01-02T00:00:00Z';
+  assert.doesNotMatch(p._flow(true), /Load 0/);
+  assert.doesNotMatch(html, /Load 0|Child|data-tab="consumption"/);
+});
+
 test('the today curve keeps zeros, bridges one missing bucket and leaves longer gaps open (#81)', () => {
   const p = panel('en');
   p._period = 'today';
@@ -1029,4 +1081,15 @@ test('a push that changes nothing shown leaves the page as it is', () => {
   assert.equal(writes, 2, 'another page: written');
   p._render();
   assert.equal(writes, 3, 'asked for: always written');
+});
+
+test('compact flow: the button of the whole list, past eight devices', () => {
+  const p = panel('en');
+  p._data.consumers = Array.from({ length: 12 }, (_, i) => ({ ...snapshot.consumers[0], key: `c${i}`, name: `Load ${i}`, kw: 0.1, kwh: 1 }));
+  const tiles = (html) => html.match(/class="ui-load ov-active/g).length;
+  assert.equal(tiles(p._flow(true)), 8);
+  assert.match(p._flow(true), /data-loads-toggle aria-expanded="false">All devices \(12\)</);
+  p._showAllLoads = true;
+  assert.equal(tiles(p._flow(true)), 12);
+  assert.match(p._flow(true), /data-loads-toggle aria-expanded="true">Fewer devices</);
 });

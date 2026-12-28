@@ -2,6 +2,8 @@
   "ui": {
     "compact": "Kompakte Ansicht",
     "detailed": "Detaillierter Fluss",
+    "all_devices": "Alle Geräte ({n})",
+    "fewer_devices": "Weniger Geräte",
     "refresh": "Aktualisieren",
     "panel": "Modul",
     "best_panel": "Bestes Modul heute",
