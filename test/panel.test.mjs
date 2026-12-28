@@ -618,6 +618,37 @@ test('the solar surplus charges the battery straight from the solar node (#76)',
   assert.ok(motion(blind, 'M250 187 L210 187').length);
 });
 
+test('SolarFlow AC input can be rooftop solar, and direct DC can charge during imports', () => {
+  const p = panel();
+  p._data.batteries.items = [{ platform: 'zendure_ha' }];
+  p._data.sources = [{ platform: 'zendure_ha', entities: ['sensor.demo_solar_input_power'] }];
+  const watts = state => ({ state, attributes: { unit_of_measurement: 'W' } });
+  p._hass.states = { 'sensor.demo_solar_input_power': watts('320'), 'sensor.demo_grid_input_power': watts('400') };
+  const homeCharge = () => p._flow(true).includes('class="ui-pulse" d="M175 130 H46"');
+  p._data.live = { pv_kw: 1.5, load_kw: .86, battery_kw: .72, grid_kw: 0 };
+  assert.equal(homeCharge(), false);
+  p._data.live.grid_kw = .08;
+  assert.equal(homeCharge(), true);
+  p._data.live = { pv_kw: .32, load_kw: .6, battery_kw: .32, grid_kw: .6 };
+  p._hass.states['sensor.demo_grid_input_power'] = watts('0');
+  assert.equal(homeCharge(), false);
+  p._hass.states['sensor.demo_grid_input_power'] = watts('unavailable');
+  assert.equal(homeCharge(), true);
+});
+
+test('compact flow shows all active and used loads, including small loads, without counting children twice', () => {
+  const p = panel();
+  p._data.consumers = [0, 1, 2, 3, 4, 5].map(i => ({ ...snapshot.consumers[0], key: `c${i}`, name: `Load ${i}`, kw: 0, kwh: i }));
+  p._data.consumers[0].kwh = .02;
+  p._data.consumers[1].kw = .005;
+  p._data.sub_consumers = [{ ...p._data.consumers[1], key: 'plug', parent: 'c1', name: 'Child' }];
+  const html = p._flow(true);
+  assert.equal(html.match(/class="ui-load ov-active/g)?.length, 5);
+  assert.ok(html.indexOf('Load 1') < html.indexOf('Load 5'));
+  assert.doesNotMatch(html, /Load 0|Child|data-tab="consumption"/);
+  assert.match(p._flow(true, true), /is-running" data-tab="consumption"/);
+});
+
 test('the today curve keeps zeros, bridges one missing bucket and leaves longer gaps open (#81)', () => {
   const p = panel('en');
   p._period = 'today';

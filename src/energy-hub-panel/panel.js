@@ -396,12 +396,30 @@ export class EnergyHubPanel extends HTMLElement {
     const grid = L.grid_kw || 0;
     const batt = L.battery_kw || 0;
     const flowPath = ehFlowLink;
-    const pvHome = Math.min(pv, load);
     // Charging from the solar surplus is drawn solar → battery (#76): the surplus left once the home is served, capped at
     // the charging power; the rest of the charge (or the discharge) stays on the home ↔ battery link. An estimate for the
     // drawing only, not a measure of where the energy comes from; without a solar or a home reading, all of it stays on
     // the home link.
-    const pvBattery = fleet && Number.isFinite(L.pv_kw) && Number.isFinite(L.load_kw) ? Math.min(Math.max(0, batt), Math.max(0, pv - Math.max(0, load))) : 0;
+    let pvBattery = fleet && Number.isFinite(L.pv_kw) && Number.isFinite(L.load_kw) ? Math.min(Math.max(0, batt), Math.max(0, pv - Math.max(0, load))) : 0;
+    // A SolarFlow can charge directly from its DC array while the house imports,
+    // and its AC input can carry rooftop solar too. Never equate AC with grid import.
+    if (items.length === 1 && items[0].platform === 'zendure_ha' && batt > 0 && pv > 0 && Number.isFinite(L.grid_kw)) {
+      const inputs = (d.sources || []).filter(s => s.platform === 'zendure_ha').flatMap(s => s.entities || []).filter(id => id.endsWith('_solar_input_power'));
+      const states = this._hass?.states;
+      const watts = id => {
+        const s = states?.[id];
+        return s?.attributes?.unit_of_measurement === 'W' && s.state.trim() ? Number(s.state) : NaN;
+      };
+      if (inputs.length === 1) {
+        const dc = watts(inputs[0]);
+        const ac = watts(inputs[0].replace(/_solar_input_power$/, '_grid_input_power'));
+        if (Number.isFinite(dc + ac) && dc >= 0 && ac >= 0 && dc + ac > 0) {
+          const imported = grid > .02 ? grid : 0;
+          pvBattery = Math.min(pv, batt - Math.min(imported, ac / 1000, batt * ac / (dc + ac)));
+        }
+      }
+    }
+    const pvHome = Math.min(pv - pvBattery, load);
     const homeBattery = batt - pvBattery;
     // Each node is tinted from its colour, as the round tinted badges of the ha-* cards: a translucent badge and a status
     // line mixed with the text colour, so both read on a light or a dark theme.
@@ -424,6 +442,7 @@ export class EnergyHubPanel extends HTMLElement {
     const byPower = (a, b) => (b.kw || 0) - (a.kw || 0) || (b.kwh || 0) - (a.kwh || 0);
     const inside = this._consumers(d.sub_consumers);
     const all = this._consumers().sort(byPower);
+    if (compact) return ehCompactFlow(this, { L, fleet, pvHome, pvBattery, homeBattery, grid, battName, battState, full, socBar, cons: all, canOpen });
     const cons = all.slice(0, 4);
     // The one with devices inside it that used the most today always stays: its row would come and go with its power,
     // and move the page under it.
@@ -431,7 +450,6 @@ export class EnergyHubPanel extends HTMLElement {
     if (kept && !cons.includes(kept)) cons[3] = kept;
     // Under them, the four largest devices counted inside one of those (#136), each fed from its own parent.
     const subs = inside.filter((c) => cons.some((x) => x.key === c.parent)).sort(byPower).slice(0, 4);
-    if (compact) return ehCompactFlow(this, { L, fleet, pvHome, pvBattery, homeBattery, grid, battName, battState, full, socBar, cons, canOpen });
     let o = `<svg class="flow" viewBox="0 0 680 ${subs.length ? 398 : cons.length ? 312 : 228}" role="img" aria-label="${ehEsc(this._t('energy_flow'))}">`;
     const mw = 150;
     const middle = (list, i) => 340 + (i - (list.length - 1) / 2) * (mw + 12);

@@ -326,16 +326,16 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
       ${active ? `<path class="ui-pulse" d="${path}" stroke="${paint}" stroke-width="4" vector-effect="non-scaling-stroke" style="animation-direction:${kw < 0 ? 'reverse' : 'normal'};animation-duration:${Math.max(.7, 2.4 - Math.abs(kw) * .3)}s"/>` : ''}</g>`;
   };
   const gridState = grid < -.02 ? 'exporting' : grid > .02 ? 'importing' : 'idle';
-  const main = cons.find(c => Number.isFinite(c.kw) && c.kw > .02);
-  let active = '';
-  if (main) {
+  // Keep small live loads, but skip idle devices whose daily value rounds to zero.
+  const active = cons.filter(c => c.kw > 0 || c.kwh >= .05).map(main => {
     const [colour, icon] = ehOverviewBadge(main);
-    const today = main.kwh == null ? '' : `${p._kwh(main.kwh)} ${p._t('today')}`;
+    const today = p._kwh(main.kwh);
     const tag = canOpen ? 'button' : 'div';
-    active = `<${tag} class="ui-load ov-active"${canOpen ? ' data-tab="consumption"' : ''}>
-      <span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 20)}</span><span class="ov-name"><b>${ehEsc(main.name)}</b>
-      <span class="hint">${ehEsc(today || p._t('us.running'))}</span></span><strong>${ehMeasure(p._kw2(main.kw))}</strong>${canOpen ? ehIcon('chevron-right', 16) : ''}</${tag}>`;
-  }
+    const power = Number.isFinite(main.kw) ? `${main.power ? '' : '≈ '}${p._w(main.kw * 1000)}` : '—';
+    return `<${tag} class="ui-load ov-active${main.kw > 0 ? ' is-running' : ''}"${canOpen ? ' data-tab="consumption"' : ''}>
+      <span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 17)}</span><b title="${ehEsc(main.name)}">${ehEsc(main.name)}</b>
+      <span class="ov-values"><strong>${ehMeasure(power)}</strong><span class="hint" title="${ehEsc(p._t('today'))}">${ehEsc(today)}</span></span></${tag}>`;
+  }).join('');
   const produced = p._data.today?.pv_kwh;
   const batteryInk = L.battery_kw < -.05 ? EH_BLUE : EH_TEAL;
   return `<div class="ui-flow">
@@ -349,7 +349,7 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
     ${fleet ? node('ui-storage','battery-70',batteryInk,battName,fleet.soc == null ? '–' : p._pct(fleet.soc / 100),full || battState,socBar) : ''}
     <div class="ui-house">${ehIllustration(p, 'overview')}<div>${ehEsc(p._t('home'))}</div><strong>${ehMeasure(p._kw(L.load_kw))}</strong></div>
     ${node('ui-grid','transmission-tower',EH_BLUE,p._t('grid'),p._kw(L.grid_kw),L.grid_kw == null ? '' : p._t(gridState))}
-    </div>${active}`;
+    </div>${active ? `<div class="ov-loads"><div>${active}</div></div>` : ''}`;
 }
 
 export function ehDeviceList(p) {
