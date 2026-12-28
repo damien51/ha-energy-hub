@@ -630,8 +630,13 @@ test('SolarFlow AC input can be rooftop solar, and direct DC can charge during i
   p._data.live = { pv_kw: .32, load_kw: .6, battery_kw: .32, grid_kw: .6 };
   battery.ac_input_kw = 0;
   assert.equal(homeCharge(), false);
+  // Both layouts: all PV goes to storage, so none supplies the home.
+  const homeShares = () => p._flow().split('<section class="flow-portrait"').map(view =>
+    view.match(/Home(?:(?!<\/foreignObject>|fp-card)[\s\S])*?(\b\d+ % solar)/)?.[1]);
+  assert.deepEqual(homeShares(), ['0 % solar', '0 % solar']);
   battery.ac_input_kw = null;
   assert.equal(homeCharge(), true);
+  assert.deepEqual(homeShares(), ['53 % solar', '53 % solar']);
 });
 
 test('compact flow shows all active and used loads, with stable positions, without counting children twice', () => {

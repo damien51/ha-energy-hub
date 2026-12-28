@@ -1,12 +1,9 @@
 # Changelog
 
-## Unreleased
-
-- **Overview**: compact load tiles with and without solar, a shared consumer link and a solar charging estimate using simultaneous AC/DC inputs (#149).
-
 ## 2.4.0 - 2026-12-28
 
 ### Features
+- **Overview**: compact load tiles with and without solar, a shared consumer link and a solar charging estimate using simultaneous AC/DC inputs (#149).
 - **Energy flow**: the devices counted inside a large consumer in the Energy dashboard (a dishwasher behind a sub-panel) are drawn under it, the four largest first (#136).
 - **Energy flow**: each large consumer tells the share of its energy of the day that was solar (#136).
 
