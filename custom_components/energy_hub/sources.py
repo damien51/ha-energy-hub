@@ -77,13 +77,23 @@ def _supplier_spec(raw: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_BUILTIN_PROFILES_CACHE: dict[Path, list[Profile]] = {}
+
+
 def load_profiles(directory: Path = PROFILES_DIR, user_directory: Path | None = None) -> list[Profile]:
     """Every profile of the integration, then the user's (blocking: run in the executor).
 
     The user's profiles (``/config/energy_hub/profiles/*.yaml``) survive the updates of the integration; one
     named like a built-in profile replaces it. A user profile that cannot be read is skipped with a warning.
     """
-    profiles = {p.key: p for p in _read_profiles(directory, strict=True)}
+    if directory == PROFILES_DIR and directory in _BUILTIN_PROFILES_CACHE:
+        builtin = _BUILTIN_PROFILES_CACHE[directory]
+    else:
+        builtin = _read_profiles(directory, strict=True)
+        if directory == PROFILES_DIR:
+            _BUILTIN_PROFILES_CACHE[directory] = builtin
+    profiles = {p.key: p for p in builtin}
     if user_directory is not None and user_directory.is_dir():
         for profile in _read_profiles(user_directory, strict=False):
             profiles[profile.key] = profile
@@ -103,7 +113,7 @@ def _read_profiles(directory: Path, strict: bool) -> list[Profile]:
 
 
 def _profile(path: Path) -> Profile:
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw = yaml.load(path.read_text(encoding="utf-8"), Loader=_YAML_LOADER)
     if not isinstance(raw, dict) or not isinstance(raw.get("name"), str) or not isinstance(raw.get("platform"), str):
         raise TypeError("profile must define string 'name' and 'platform'")
     return Profile(
@@ -462,7 +472,7 @@ def _apply_profile(
                 continue
             matches = [entity_id]
         for entity_id in matches:
-            if role not in inst.roles:
+            if role not in inst.roles or (inst.roles[role] in restored and entity_id not in restored):
                 inst.roles[role] = entity_id
                 used.append(entity_id)
             elif role in MULTI_ROLES and entity_id not in role_entities(inst, role) and not same_hardware:

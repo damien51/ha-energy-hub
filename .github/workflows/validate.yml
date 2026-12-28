@@ -34,9 +34,9 @@ jobs:
       - name: Same version everywhere, and in the changelog
         run: |
           VERSION="$(jq -r .version custom_components/energy_hub/manifest.json)"
-          grep -q "^VERSION: Final = \"$VERSION\"" custom_components/energy_hub/const.py || { echo "::error file=custom_components/energy_hub/const.py::version $VERSION not found in custom_components/energy_hub/const.py"; exit 1; }
-          grep -rq "ENERGY_HUB_PANEL_VERSION = '$VERSION'" src/energy-hub-panel || { echo "::error file=src/energy-hub-panel/core.js::version $VERSION not found in src/energy-hub-panel"; exit 1; }
-          grep -q "^## $VERSION " CHANGELOG.md || { echo "::error file=CHANGELOG.md::no '## $VERSION' entry in CHANGELOG.md"; exit 1; }
+          grep -Fq "VERSION: Final = \"$VERSION\"" custom_components/energy_hub/const.py || { echo "::error file=custom_components/energy_hub/const.py::version $VERSION not found in custom_components/energy_hub/const.py"; exit 1; }
+          grep -rFq "ENERGY_HUB_PANEL_VERSION = '$VERSION'" src/energy-hub-panel || { echo "::error file=src/energy-hub-panel/core.js::version $VERSION not found in src/energy-hub-panel"; exit 1; }
+          grep -Fq "## $VERSION " CHANGELOG.md || { echo "::error file=CHANGELOG.md::no '## $VERSION' entry in CHANGELOG.md"; exit 1; }
           echo "Version $VERSION everywhere"
 
   hassfest:

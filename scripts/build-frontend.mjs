@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 import { bundle } from "./bundle.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const [domain] = readdirSync(`${root}custom_components`);
+const domain = readdirSync(`${root}custom_components`, { withFileTypes: true }).find(
+  (d) => d.isDirectory() && !d.name.startsWith("."),
+)?.name;
+if (!domain) throw new Error("No integration directory found under custom_components/");
 const out = `${root}custom_components/${domain}/frontend`;
 mkdirSync(out, { recursive: true }); // a fresh checkout has no frontend/ folder when every file in it is assembled
 

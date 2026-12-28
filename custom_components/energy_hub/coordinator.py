@@ -90,7 +90,7 @@ VOLUME_FACTORS = recorder_history.VOLUME_FACTORS
 # A consumer known by its energy only: its power is the slope between two changes of the energy, and 0 once the
 # energy has not moved for this long, or for twice its last interval when its counter steps more slowly.
 ENERGY_IDLE_SECONDS = 900
-SAVE_DELAY = 300
+SAVE_DELAY = 900
 # Installation re-detected this often (a new integration, a renamed entity).
 DISCOVER_SECONDS = 3600
 # A home that produced within its last recorded days stays a solar home, whatever the detection finds now.
@@ -311,9 +311,12 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._last_t = now.timestamp()
             self.installation = demo.installation()
             return
-        self.history = History.from_json(await self.store.async_load())
-        await self.tracker.async_load()
-        await self.sharing.async_load()
+        stored, _tracker_loaded, _sharing_loaded = await asyncio.gather(
+            self.store.async_load(),
+            self.tracker.async_load(),
+            self.sharing.async_load(),
+        )
+        self.history = History.from_json(stored)
         await self._async_discover()
 
     async def _async_discover(self) -> None:

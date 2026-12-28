@@ -249,19 +249,36 @@ def build_snapshot(
         if daily_out is not None:
             daily_out["limited"] = rec["limited"]
 
-    # ---- trends
+    # ---- trends (past-day analytics cached per day / history revision so 30s refreshes stay fast)
     rows = _daily_pi(history)
     clear = _clear_days(rows)
-    soiling = soiling_srr([r[1] for r in clear], rain=[r[2] for r in clear]) if len(clear) >= SOILING_DAYS else None
-    degr = degradation_yoy({r[0].toordinal(): r[1] for r in clear}) if rows else None
-    bin_days = [
-        {int(m): (a, e) for m, (a, e) in history.bins[k].items()} for k in sorted(history.bins) if k < today_key
-    ]
-    shading = _unit_shading(history, today_key, shares) if history.unit_bins else None
-    if shading is None:
-        shading = recurring_shading(bin_days)
-        shading = [(None, w) for w in shading] if shading is not None else None
-    clear_bins_count = len(clear_bin_days(bin_days))
+    past_bins_key = tuple(k for k in sorted(history.bins) if k < today_key)
+    past_unit_bins_key = tuple(k for k in sorted(history.unit_bins) if k < today_key)
+    trends_key = (
+        today_key,
+        len(history.days),
+        history.rebuilt.get("at"),
+        past_bins_key[-1] if past_bins_key else None,
+        len(past_bins_key),
+        past_unit_bins_key[-1] if past_unit_bins_key else None,
+        len(past_unit_bins_key),
+        round(kwp, 3),
+        len(clear),
+        tuple(sorted(shares.items())),
+    )
+    if history.cache.get("trends_key") == trends_key:
+        soiling, degr, shading, clear_bins_count = history.cache["trends_value"]
+    else:
+        soiling = soiling_srr([r[1] for r in clear], rain=[r[2] for r in clear]) if len(clear) >= SOILING_DAYS else None
+        degr = degradation_yoy({r[0].toordinal(): r[1] for r in clear}) if rows else None
+        bin_days = [{int(m): (a, e) for m, (a, e) in history.bins[k].items()} for k in past_bins_key]
+        shading = _unit_shading(history, today_key, shares) if history.unit_bins else None
+        if shading is None:
+            shading = recurring_shading(bin_days)
+            shading = [(None, w) for w in shading] if shading is not None else None
+        clear_bins_count = len(clear_bin_days(bin_days))
+        history.cache["trends_key"] = trends_key
+        history.cache["trends_value"] = (soiling, degr, shading, clear_bins_count)
     shading_today = sum(w.kwh_per_day for _u, w in shading or []) if bal.pv else 0.0
     soiling_today = bal.pv * (1 / soiling.ratio - 1) if soiling and soiling.ratio > 0 else 0.0
     # Every declared string and panel, weighed on its own orientation: soiling, shading, mismatch, clipping and
