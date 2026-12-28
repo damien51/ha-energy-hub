@@ -649,6 +649,18 @@ test('compact flow shows all active and used loads, with stable positions, witho
   assert.equal(html.match(/class="ui-load ov-active/g)?.length, 5);
   assert.ok(html.indexOf('Load 1') > html.indexOf('Load 5'));
   assert.doesNotMatch(html, /is-running/);
+  // Successive pushes: standby fluctuates, the largest live draw changes hands
+  // and a daily ranking changes. Neither membership nor positions should change.
+  const keys = view => [...view.matchAll(/data-key="([^"]+)" class="ui-load ov-active/g)].map(m => m[1]);
+  const initial = keys(html);
+  assert.deepEqual(initial, ['c5', 'c4', 'c3', 'c2', 'c1']);
+  for (const [idle, first, second] of [[.004, .6, .1], [0, .1, .7], [.001, 0, 0]]) {
+    p._data.consumers[0].kw = idle;
+    p._data.consumers[1].kw = first;
+    p._data.consumers[2].kw = second;
+    p._data.consumers[1].kwh = 6;
+    assert.deepEqual(keys(p._flow(true)), initial);
+  }
   p._data.consumers[0].kw = .02;
   assert.match(p._flow(true, true), /is-running" data-tab="consumption"/);
   p._data.consumers[0].kw = 0;
