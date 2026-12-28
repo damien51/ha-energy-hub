@@ -109,11 +109,12 @@ function energyHubBadgeRedrawSoon(tries = 20) {
 }
 
 // The sidebar rebuilds its items (opened, folded, panels changed): the badge is added again when it is dropped
-function energyHubBadgeObserve() {
+function energyHubBadgeObserve(tries = 40) {
   var item = energyHubSidebarItem();
   var sidebar = item?.getRootNode();
   if (!sidebar) {
-    setTimeout(energyHubBadgeObserve, 500);
+    if (tries <= 1) return;
+    setTimeout(() => energyHubBadgeObserve(tries - 1), 500);
     return;
   }
   if (sidebar.__energyHubBadgeObserved) return;
@@ -128,30 +129,43 @@ function energyHubBadgeObserve() {
 }
 
 // The count and its level: the badge drawn again when they change, kept for the next page
-function energyHubSetBadge(count, level) {
+function energyHubSetBadge(count, level, persist = true) {
   count = Math.max(0, parseInt(count, 10) || 0);
   if (window.__energyHubBadgeCount === count && window.__energyHubBadgeLevel === level) return;
   window.__energyHubBadgeCount = count;
   window.__energyHubBadgeLevel = level;
   try {
-    localStorage.setItem(ENERGY_HUB_COUNT_KEY, String(count));
-    localStorage.setItem(ENERGY_HUB_LEVEL_KEY, level);
+    if (persist) {
+      localStorage.setItem(ENERGY_HUB_COUNT_KEY, String(count));
+      localStorage.setItem(ENERGY_HUB_LEVEL_KEY, level);
+    } else {
+      localStorage.removeItem(ENERGY_HUB_COUNT_KEY);
+      localStorage.removeItem(ENERGY_HUB_LEVEL_KEY);
+    }
   } catch (_err) {
     // drawn anyway, not kept
   }
   energyHubBadgeRedraw();
 }
 
-// The alerts: the Energy Hub alerts sensor, found by its `alerts` attribute (a list) and its platform when the
-// registry is loaded. Its state is the number of alerts; the list gives their severity.
+// The alerts: the Energy Hub alerts sensor, found by its `alerts` attribute (a list) and positive platform check.
+// Its state is the number of alerts; the list gives their severity.
 function energyHubCount(hass) {
   var states = hass?.states;
   if (!states) return [0, 'warning'];
+  var cached = window.__energyHubAlertsEntity;
+  if (cached && hass.entities?.[cached]?.platform === 'energy_hub') {
+    var cachedAlerts = states[cached]?.attributes?.alerts;
+    if (Array.isArray(cachedAlerts)) {
+      return [cachedAlerts.length, cachedAlerts.some((a) => a?.severity === 'error') ? 'error' : 'warning'];
+    }
+  }
   for (var id in states) {
     if (!id.startsWith('sensor.')) continue;
+    if (hass.entities?.[id]?.platform !== 'energy_hub') continue;
     var alerts = states[id]?.attributes?.alerts;
     if (!Array.isArray(alerts)) continue;
-    if (hass.entities?.[id] && hass.entities[id].platform !== 'energy_hub') continue;
+    window.__energyHubAlertsEntity = id;
     return [alerts.length, alerts.some((a) => a?.severity === 'error') ? 'error' : 'warning'];
   }
   return [0, 'warning'];
@@ -160,6 +174,10 @@ function energyHubCount(hass) {
 // The alerts read from the sensor, reported for the sidebar badge
 function energyHubFollow() {
   var hass = document.querySelector('home-assistant')?.hass;
+  if (hass?.user && !hass.user.is_admin) {
+    energyHubSetBadge(0, 'warning', false);
+    return;
+  }
   if (!hass?.user?.is_admin || document.hidden) return;
   energyHubSetBadge(...energyHubCount(hass));
 }

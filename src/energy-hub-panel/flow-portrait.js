@@ -94,7 +94,7 @@ export function ehFlowPortrait(p, f) {
     paths += link(`M124 ${bottom(home)} C124 250 111 252 111 ${battery.y}`, homeBattery, EH_TEAL, homeBattery < 0);
     badges += badge(42, 122, pvBattery, EH_GREEN, solarName, battName) + badge(111, 255, homeBattery, EH_TEAL, homeName, battName);
     const soc = fleet.soc != null ? `<div class="soc"><div style="width:${fleet.soc}%"></div></div>` : '';
-    cards += card(battery, 'battery-charging', EH_TEAL, battName, p._pct(fleet.soc / 100), line(ehEsc(battState)) + line(full ? ehEsc(full) : '') + soc);
+    cards += card(battery, 'battery-charging', EH_TEAL, battName, p._pct(fleet.soc == null ? null : fleet.soc / 100), line(ehEsc(battState)) + line(full ? ehEsc(full) : '') + soc);
   }
   paths += link(`M236 ${bottom(home)} C236 250 249 252 249 ${network.y}`, grid, gridColour, grid > 0);
   badges += badge(249, 255, -grid, gridColour, homeName, gridName);

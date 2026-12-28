@@ -147,7 +147,7 @@ export const ehLoadInvoices = async (p) => {
   } catch (err) {
     Object.assign(st, { error: err?.message || String(err), failed: p._data.generated, key: undefined });
   }
-  if (p._tab === 'budget' || p._tab === 'finances') p._softRender();
+  if (p.isConnected && (p._tab === 'budget' || p._tab === 'finances')) p._softRender();
 };
 
 export const ehBindInvoices = (p, root) => {

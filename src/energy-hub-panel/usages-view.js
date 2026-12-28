@@ -198,17 +198,26 @@ export const ehUsages = (p) => {
 /** Asks for the journal: `older` adds the week before the days shown. */
 export const ehLoadUsages = async (p, before = null) => {
   if (!p._hass?.user?.is_admin) return;
+  if (before && p._usagesLoadingOlder === before) return;
+  const req = (p._usagesReq = (p._usagesReq || 0) + 1);
+  if (before) p._usagesLoadingOlder = before;
   try {
     const got = await p._hass.callWS({ type: 'energy_hub/usages', days: before ? 7 : p._usagesDays || 2, ...(before ? { before } : {}) });
+    if (!p.isConnected || (!before && req !== p._usagesReq)) return;
     if (before && p._usages) {
-      p._usages = { ...p._usages, events: [...p._usages.events, ...got.events], older: got.older, since: got.since };
+      const seen = new Set(p._usages.events.map((e) => e.id));
+      const olderEvents = got.events.filter((e) => !seen.has(e.id));
+      p._usages = { ...p._usages, events: [...p._usages.events, ...olderEvents], older: got.older, since: got.since };
       p._usagesDays = Math.min(Math.ceil((Date.now() / 1000 - got.since) / EH_DAY), 366);
     } else p._usages = got;
     p._usagesError = null;
   } catch (err) {
+    if (!p.isConnected || req !== p._usagesReq) return;
     p._usagesError = err?.message || String(err);
+  } finally {
+    if (before && p._usagesLoadingOlder === before) p._usagesLoadingOlder = null;
   }
-  if (p._tab === 'usages') p._softRender();
+  if (p.isConnected && p._tab === 'usages') p._softRender();
 };
 
 export const ehBindUsages = (p, root) => {

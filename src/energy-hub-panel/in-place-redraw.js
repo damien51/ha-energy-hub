@@ -34,7 +34,7 @@ const rcSyncControl = (a, b) => {
     if (a.value !== b.value) a.value = b.value;
   } else if (a.nodeName === "INPUT" || a.nodeName === "TEXTAREA") {
     if (a.type === "checkbox" || a.type === "radio") a.checked = b.checked;
-    else if (a.value !== b.value && (a.type === "range" || a.getRootNode().activeElement !== a)) a.value = b.value;
+    else if (a.value !== b.value && a.getRootNode().activeElement !== a) a.value = b.value;
   }
 };
 

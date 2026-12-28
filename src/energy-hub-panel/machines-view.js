@@ -15,6 +15,7 @@ const ehKindName = (p, m) => m.name || p._t(`us.kind.${m.kind}`);
 
 /** A curve of equal parts over `minutes`, as steps, on a scale of `whole` minutes and `top` kW. */
 const ehSteps = (curve, minutes, whole, top, base = 128) => {
+  if (!curve?.length || !(whole > 0)) return '';
   const w = ((minutes / whole) * EH_CURVE_W) / curve.length;
   return curve.map((kw, i) => `${i ? 'V' : `M0 ${base}V`}${(base - (kw / top) * (base - 10)).toFixed(1)}H${((i + 1) * w).toFixed(1)}`).join('');
 };
@@ -41,8 +42,9 @@ const ehAtWork = (p, m) => {
   const left = g ? Math.max(g.minutes - m.minutes, 1) : null;
   const heats = g ? ehHeats(g.curve).map(([a, b]) => `<rect x="${((a / g.curve.length) * (g.minutes / whole) * EH_CURVE_W).toFixed(1)}" y="4" width="${(((b - a) / g.curve.length) * (g.minutes / whole) * EH_CURVE_W).toFixed(1)}" height="124" fill="${EH_AMBER}" fill-opacity=".12"/>`).join('') : '';
   const learnt = g ? `<path d="${ehSteps(g.curve, g.minutes, whole, top)}" fill="none" stroke="var(--secondary-text-color)" stroke-width="2" stroke-dasharray="6 5"/>` : '';
-  const x = (m.minutes / whole) * EH_CURVE_W;
-  const y = 128 - (m.curve[m.curve.length - 1] / top) * 118;
+  const x = whole > 0 ? (m.minutes / whole) * EH_CURVE_W : 0;
+  const lastKw = m.curve?.length ? m.curve[m.curve.length - 1] : 0;
+  const y = 128 - (lastKw / top) * 118;
   const drawing = `<svg class="cycle" viewBox="-4 0 ${EH_CURVE_W + 12} 134" preserveAspectRatio="none" role="img" aria-label="${ehEsc(p._t('mc.curve'))}">${heats}<path d="M0 128H${EH_CURVE_W}" stroke="var(--divider-color)"/>${learnt}<path d="${ehSteps(m.curve, m.minutes, whole, top)}" fill="none" stroke="${EH_TEAL}" stroke-width="3"/><path d="M${x.toFixed(1)} 4V128" stroke="${EH_TEAL}" stroke-width="1"/><path d="M${(x - 4).toFixed(1)} ${y.toFixed(1)}h8" stroke="${EH_TEAL}" stroke-width="6"/></svg>`;
   const legend = [p._t('mc.now'), g ? p._t('mc.learnt', { n: g.times }) : '', heats ? p._t('mc.heats') : ''].filter(Boolean).join(' ; ');
   const title = g ? (g.name || p._t('mc.unnamed')) : p._t('mc.unknown');

@@ -12,7 +12,7 @@ import { ehHomeBudget, ehHomeConsumption, ehHomeMeters, ehHouseholdRules, ehHome
 import { ehBindPlan, ehPlanner, ehSimTab, ehSimulator, ehClock } from "./plan-view.js";
 import { EH_CSS, EH_UI_CSS } from "./styles.js";
 import { ehBindInvoices, ehInvoices } from "./invoices-view.js";
-import { ehBindStats } from "./stats-view.js";
+import { ehBindStats, ehDayOf, ehSpell } from "./stats-view.js";
 import { ehAppliances, ehBindUsages, ehLoadUsages, ehUsages, ehCompactFlow, ehConsumerBadge, ehDisplayName, ehMeasure, ehDeviceList, ehSolarNumber, ehSolarProfile, ehFeature, ehSolarEnergy, ehBindSolar } from "./usages-view.js";
 import { ENERGY_HUB_PHONE_CSS } from "./phone.js";
 import { rcMorph, rcOn } from "./in-place-redraw.js";
@@ -64,14 +64,16 @@ export class EnergyHubPanel extends HTMLElement {
     this._collapsed = false;
     this._error = null;
     // Pressed / released anywhere in the panel: see _deferRender.
+    this._onRelease = () => {
+      if (!this._pressing) return;
+      this._pressing = false;
+      if (this._renderLater) this._deferRender();
+    };
     this.shadowRoot.addEventListener?.('pointerdown', () => {
       this._pressing = true;
     });
     for (const type of ['pointerup', 'pointercancel']) {
-      this.shadowRoot.addEventListener?.(type, () => {
-        this._pressing = false;
-        if (this._renderLater) this._deferRender();
-      });
+      this.shadowRoot.addEventListener?.(type, this._onRelease);
     }
   }
 
@@ -96,15 +98,23 @@ export class EnergyHubPanel extends HTMLElement {
 
   connectedCallback() {
     if (!this.shadowRoot.innerHTML) this._render();
+    for (const type of ['pointerup', 'pointercancel']) {
+      globalThis.window?.addEventListener?.(type, this._onRelease);
+    }
     // Crossing 600 px (a phone turned, a window resized) redraws the Overview for its width (#81).
     if (typeof matchMedia === 'function' && !this._narrowQuery) {
       this._narrowQuery = matchMedia('(max-width: 600px)');
       this._onNarrow = () => this._data && this._tab === 'overview' && this._render();
       this._narrowQuery.addEventListener?.('change', this._onNarrow);
     }
+    if (this._hass && !this._unsub) this._connect();
+    if (this._data && this._tab === 'overview') this._fitPortrait?.();
   }
 
   disconnectedCallback() {
+    for (const type of ['pointerup', 'pointercancel']) {
+      globalThis.window?.removeEventListener?.(type, this._onRelease);
+    }
     this._narrowQuery?.removeEventListener?.('change', this._onNarrow);
     this._narrowQuery = null;
     this._portraitObserver?.disconnect();
@@ -125,19 +135,28 @@ export class EnergyHubPanel extends HTMLElement {
 
   async _connect(quiet = false) {
     try {
-      this._unsub = this._hass.connection.subscribeMessage(
+      const subPromise = this._hass.connection.subscribeMessage(
         (data) => {
+          if (!this.isConnected) return;
           this._data = data;
           this._softRender();
           if (this._tab === 'usages') ehLoadUsages(this);
         },
         { type: 'energy_hub/subscribe' },
       );
-      await this._unsub;
-      this._settings = await this._hass.callWS({ type: 'energy_hub/settings' });
+      this._unsub = subPromise;
+      const unsub = await subPromise;
+      if (!this.isConnected || this._unsub !== subPromise) {
+        unsub?.();
+        return;
+      }
+      const settings = await this._hass.callWS({ type: 'energy_hub/settings' });
+      if (!this.isConnected) return;
+      this._settings = settings;
       this._render();
     } catch (err) {
       if (quiet) throw err;
+      if (!this.isConnected) return;
       this._error = err?.message || String(err);
       this._render();
     }
@@ -158,6 +177,7 @@ export class EnergyHubPanel extends HTMLElement {
     // The reload takes a moment: retry until the new coordinator answers (about 15 s at most).
     for (let i = 0; i < 15; i += 1) {
       await new Promise((r) => setTimeout(r, 1000));
+      if (!this.isConnected) return;
       try {
         await this._connect(true);
         return;
@@ -165,6 +185,7 @@ export class EnergyHubPanel extends HTMLElement {
         this._unsub = null;
       }
     }
+    if (!this.isConnected) return;
     this._error = 'Energy Hub did not come back after the reload';
     this._render();
   }
@@ -185,7 +206,7 @@ export class EnergyHubPanel extends HTMLElement {
       const res = await fetch(`/energy_hub_static/i18n/${lang}.json?v=${ENERGY_HUB_PANEL_VERSION}`);
       if (res.ok) {
         EH_I18N[lang] = await res.json();
-        this._render();
+        if (this.isConnected) this._render();
       }
     } catch (_err) {
       // English stays
@@ -233,7 +254,12 @@ export class EnergyHubPanel extends HTMLElement {
 
   _eur(v, d = 2) {
     if (v == null) return '–';
-    return new Intl.NumberFormat(this._hass?.locale?.language || 'en', { style: 'currency', currency: this._data?.currency || 'EUR', minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+    const currency = this._data?.currency || 'EUR';
+    try {
+      return new Intl.NumberFormat(this._hass?.locale?.language || 'en', { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+    } catch (_err) {
+      return `${this._num(v, d)} ${currency}`;
+    }
   }
 
   _hm(minute) {
@@ -422,7 +448,7 @@ export class EnergyHubPanel extends HTMLElement {
     o += flowPath('M430 187 L470 187', grid, grid < 0 ? EH_BLUE : this._gridInColour, grid > 0);
     o += label(378, 112, pvHome) + (fleet ? label(155, 75, pvBattery) + label(230, 144, homeBattery) : '') + label(450, 144, grid);
     o += node(250, 12, 'white-balance-sunny', EH_AMBER, this._t('solar'), `${this._kw(pv)}${day(T.pv_kwh)}`, L.peak_share != null ? this._t('of_peak', { v: this._pct(L.peak_share) }) : '');
-    if (fleet) o += node(30, 156, 'battery-charging', EH_TEAL, `${battName} · ${battState}`, this._pct(fleet.soc / 100), full, socBar);
+    if (fleet) o += node(30, 156, 'battery-charging', EH_TEAL, `${battName} · ${battState}`, this._pct(fleet.soc == null ? null : fleet.soc / 100), full, socBar);
     o += node(250, 156, 'home-lightning-bolt-outline', 'var(--success-color, #43a047)', this._t('home'), `${this._kw(load)}${day(T.load_kwh)}`, load > 0 ? this._t('solar_share', { v: this._pct(Math.min(pvHome / load, 1)) }) : '');
     o += node(470, 156, 'transmission-tower', EH_BLUE, `${this._t('grid')} · ${grid < -0.02 ? this._t('exporting') : grid > 0.02 ? this._t('importing') : this._t('idle')}`, this._kw(grid), gridDay);
     return `${o}</svg>${ehFlowPortrait(this, { L, T, fleet, cons, pvHome, pvBattery, homeBattery, grid, battName, battState, full })}`;
@@ -861,7 +887,7 @@ export class EnergyHubPanel extends HTMLElement {
       });
       svg += '</svg>';
       const title = sys || this._t('panels_title');
-      const key = `roof-${ehEsc(sys || 'main')}`;
+      const key = `roof-${sys || 'main'}`;
       const selected = this._uiRoof?.get(sys || 'main');
       const lead = units.reduce((a,b) => (perPanel(b) ?? -1) > (perPanel(a) ?? -1) ? b : a);
       let detail = infoFor(lead);
@@ -876,7 +902,7 @@ export class EnergyHubPanel extends HTMLElement {
       }).join('');
       const table = `<div class="ui-matrix ${per>6?'pv-many':''} ${per>10?'pv-wrap':''}" data-ui-system="${ehEsc(sys || 'main')}" style="--cols:${per}">${tiles}</div><output class="ui-detail">${ehEsc(detail)}</output>`;
       o += `<div class="pv-array"><div class="pv-name"><span class="pa" style="${ehTint(EH_AMBER)}">${ehIcon('solar-panel',17)}</span><b>${ehEsc(title)}</b><span class="hint">${cells.length} ${ehEsc(this._t('panels'))}</span></div>
-        ${table}<details data-ui-open="${key}"${this._uiOpen?.has(key) ? ' open' : ''}><summary>${ehEsc(this._t('roof'))}</summary>${svg}</details></div>`;
+        ${table}<details data-ui-open="${ehEsc(key)}"${this._uiOpen?.has(key) ? ' open' : ''}><summary>${ehEsc(this._t('roof'))}</summary>${svg}</details></div>`;
     });
     if (roofs.size) {
       const ref = best ? `${this._t('ui.best_panel')} · ${best.name} · ${ehSolarEnergy(this,perPanel(best))} = 100 %` : this._t('ui.waiting_sun');
@@ -935,7 +961,7 @@ export class EnergyHubPanel extends HTMLElement {
       const he = ((m.expected || 0) / mmax) * 90;
       mSvg += `<rect x="${x}" y="${100 - h}" width="16" height="${h}" rx="3" fill="#FAC775" stroke="${EH_AMBER}" stroke-width=".5"><title>${ehEsc(m.m)} · ${this._kwh(m.kwh)}</title></rect>`;
       if (he) mSvg += `<line x1="${x - 2}" x2="${x + 18}" y1="${100 - he}" y2="${100 - he}" stroke="var(--secondary-text-color)" stroke-width="1.5"/>`;
-      mSvg += `<text class="svgt" x="${x + 8}" y="114" text-anchor="middle">${new Date(`${m.m}-01`).toLocaleString(this._hass?.locale?.language || 'en', { month: 'narrow' })}</text>`;
+      mSvg += `<text class="svgt" x="${x + 8}" y="114" text-anchor="middle">${new Date(`${m.m}-01T12:00`).toLocaleString(this._hass?.locale?.language || 'en', { month: 'narrow' })}</text>`;
     });
     mSvg += '</svg>';
     o += `<div class="grid2">${this._box(this._t('pr_30'), this._t('rain'), `${prSvg}<div class="hint">${ehEsc(soilText)} · ${ehEsc(this._t('degradation'))} ${ehEsc(degText)}</div>`)}${this._box(this._t('months_12'), this._t('expected_line'), mSvg)}</div>`;
@@ -949,20 +975,20 @@ export class EnergyHubPanel extends HTMLElement {
     if (!B.items.length) return `<div class="empty">${ehEsc(this._t('none'))}</div>`;
     const fleet = B.fleet;
     let o = `<div class="grid4">
-      ${this._tile('battery-70', EH_TEAL, this._t('fleet'), this._pct(fleet.soc / 100), `${this._num(fleet.stored_kwh, 1)} / ${this._num(fleet.capacity_kwh, 1)} kWh`, EH_TEAL)}
+      ${this._tile('battery-70', EH_TEAL, this._t('fleet'), this._pct(fleet.soc == null ? null : fleet.soc / 100), `${this._num(fleet.stored_kwh, 1)} / ${this._num(fleet.capacity_kwh, 1)} kWh`, EH_TEAL)}
       ${this._tile('sync', EH_TEAL, this._t('net_power'), `${fleet.power_kw >= 0 ? '+' : '−'}${this._kw(fleet.power_kw)}`, this._t('n_charging', { c: fleet.charging, d: fleet.discharging }))}
       ${this._tile('timer-sand', EH_BLUE, this._t('autonomy'), B.autonomy_h != null ? `${this._num(B.autonomy_h, 1)} h` : '–', this._t('autonomy_sub', { v: this._kw(d.live.load_kw) }))}
       ${this._tile('arrow-left-right', EH_AMBER, this._t('exchange'), fleet.exchange_kw > 0.05 ? this._kw(fleet.exchange_kw) : this._t('none'), fleet.exchange_kw > 0.05 ? this._t('to_avoid') : '', EH_AMBER)}
     </div>`;
     if (B.items.length > 1) {
       const cards = [`<button class="bcard ${this._battery === 'all' ? 'on' : ''}" data-battery="all"><div class="pa" style="${ehTint(EH_TEAL)}">${ehIcon('layers-triple-outline', 18)}</div><div class="tt"><div class="a1">${ehEsc(this._t('all'))}</div><div class="t3">${ehEsc(this._t('compare'))}</div></div></button>`];
-      for (const b of B.items) cards.push(`<button class="bcard ${this._battery === b.key ? 'on' : ''}" data-battery="${ehEsc(b.key)}">${this._miniBattery(b.soc, b.state)}<div class="tt"><div class="a1">${ehEsc(b.name)} <span class="muted">${this._pct(b.soc / 100)}</span></div><div class="t3" style="color:${b.state === 'discharging' ? EH_BLUE : EH_TEAL}">${ehEsc(this._t(b.state))}${b.power_kw ? ` · ${this._kw(b.power_kw)}` : ''}</div><span class="brand">${ehEsc(b.platform)}</span></div></button>`);
+      for (const b of B.items) cards.push(`<button class="bcard ${this._battery === b.key ? 'on' : ''}" data-battery="${ehEsc(b.key)}">${this._miniBattery(b.soc, b.state)}<div class="tt"><div class="a1">${ehEsc(b.name)} <span class="muted">${this._pct(b.soc == null ? null : b.soc / 100)}</span></div><div class="t3" style="color:${b.state === 'discharging' ? EH_BLUE : EH_TEAL}">${ehEsc(this._t(b.state))}${b.power_kw ? ` · ${this._kw(b.power_kw)}` : ''}</div><span class="brand">${ehEsc(b.platform)}</span></div></button>`);
       o += `<div class="grid-auto">${cards.join('')}</div>`;
     }
     const selected = B.items.length === 1 ? B.items[0] : B.items.find((b) => b.key === this._battery);
     if (!selected) {
       const metric = (get, max, fmt) => B.items.map((b) => `<div class="barrow"><span>${ehEsc(b.name)}</span><div class="meter"><div style="width:${Math.max(2, ((get(b) || 0) / max) * 100)}%;background:${EH_TEAL}"></div></div><span>${fmt(get(b))}</span></div>`).join('');
-      o += `<div class="grid2">${this._box(this._t('soc'), '', metric((b) => b.soc, 100, (v) => this._pct(v / 100)))}${this._box(this._t('health'), '', metric((b) => b.soh, 100, (v) => (v == null ? '–' : `${this._num(v, 0)} %`)))}</div>`;
+      o += `<div class="grid2">${this._box(this._t('soc'), '', metric((b) => b.soc, 100, (v) => this._pct(v == null ? null : v / 100)))}${this._box(this._t('health'), '', metric((b) => b.soh, 100, (v) => (v == null ? '–' : `${this._num(v, 0)} %`)))}</div>`;
       o += `<div class="grid2">${this._box(this._t('rte'), '', metric((b) => b.rte, 1, (v) => this._pct(v)))}${this._box(this._t('cycles'), '', metric((b) => b.cycles, Math.max(...B.items.map((b) => b.cycles || 0), 1), (v) => (v == null ? '–' : this._num(v, 0))))}</div>`;
       const cap = B.items.map((b, i) => `<div style="flex:${b.capacity_kwh};background:${['#0F6E56', EH_TEAL, '#5DCAA5', '#9FE1CB'][i % 4]}">${ehEsc(b.name)} ${this._num(b.capacity_kwh, 1)} kWh</div>`).join('');
       o += this._box(this._t('capacity_share'), `${this._num(fleet.capacity_kwh, 1)} kWh`, `<div class="stack">${cap}</div>`);
@@ -1237,7 +1263,8 @@ export class EnergyHubPanel extends HTMLElement {
     const d1 = day(tr.projected[0]);
     const lo = Math.floor(Math.min(...all.map((p) => p[1])) - 2);
     const X = (s) => 30 + ((day(s) - d0) / Math.max(d1 - d0, 1)) * 600;
-    const Y = (v) => 110 - ((v - lo) / (100 - lo)) * 96;
+    const span = Math.max(100 - lo, 1);
+    const Y = (v) => 110 - ((v - lo) / span) * 96;
     let o = `<svg class="mini m" viewBox="0 0 640 128" role="img" aria-label="${ehEsc(this._t('soh_3y'))}">`;
     for (const v of [lo, Math.round((lo + 100) / 2), 100]) o += `<line x1="30" x2="630" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--divider-color)" stroke-width=".5"/><text class="svgt" x="24" y="${Y(v) + 3}" text-anchor="end">${v}</text>`;
     o += `<path d="${tr.points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="${EH_TEAL}" stroke-width="2"/>`;
@@ -1256,6 +1283,7 @@ export class EnergyHubPanel extends HTMLElement {
     if (!c) return this._box(this._t('cells'), '', `<div class="hint">${ehEsc(this._t('no_cells'))}</div>`);
     const s = c.summary;
     const n = c.voltages.length;
+    if (!n) return this._box(this._t('cells'), '', `<div class="hint">${ehEsc(this._t('no_cells'))}</div>`);
     const mean = c.voltages.reduce((a, v) => a + v, 0) / n;
     const metric = this._cellMetric === 'temperature' && !c.temps?.length ? 'deviation' : this._cellMetric;
     const per = c.per_module || Math.min(n, 16);
@@ -1537,7 +1565,7 @@ export class EnergyHubPanel extends HTMLElement {
     let bars = '<svg class="mini" viewBox="0 0 300 120" role="img" aria-label="Gains">';
     monthly.forEach((m, i) => {
       const h = (m.eur / mmax) * 90;
-      bars += `<rect x="${10 + i * 24}" y="${100 - h}" width="16" height="${h}" rx="3" fill="#639922"><title>${ehEsc(m.m)} · ${this._eur(m.eur)}</title></rect><text class="svgt" x="${18 + i * 24}" y="114" text-anchor="middle">${new Date(`${m.m}-01`).toLocaleString(this._hass?.locale?.language || 'en', { month: 'narrow' })}</text>`;
+      bars += `<rect x="${10 + i * 24}" y="${100 - h}" width="16" height="${h}" rx="3" fill="#639922"><title>${ehEsc(m.m)} · ${this._eur(m.eur)}</title></rect><text class="svgt" x="${18 + i * 24}" y="114" text-anchor="middle">${new Date(`${m.m}-01T12:00`).toLocaleString(this._hass?.locale?.language || 'en', { month: 'narrow' })}</text>`;
     });
     bars += '</svg>';
     const bd = F.breakdown;
@@ -2245,6 +2273,7 @@ export class EnergyHubPanel extends HTMLElement {
           el.removeEventListener('pointermove', onMove);
           el.removeEventListener('pointerup', end);
           el.removeEventListener('pointercancel', end);
+          el.removeEventListener('lostpointercapture', end);
           this._moduleDrag = false;
           if (ev.type === 'pointerup' && to !== from) place(key, () => to);
           else this._render();
@@ -2252,6 +2281,7 @@ export class EnergyHubPanel extends HTMLElement {
         rcOn(el, 'pointermove', onMove);
         rcOn(el, 'pointerup', end);
         rcOn(el, 'pointercancel', end);
+        rcOn(el, 'lostpointercapture', end);
       });
     }
     for (const el of root.querySelectorAll('[data-modules]')) {
@@ -2571,6 +2601,7 @@ export class EnergyHubPanel extends HTMLElement {
         if (!note) {
           note = btn.ownerDocument.createElement('span');
           note.className = 'hint savemsg';
+          note.setAttribute('data-rc-own', '');
           bar.append(note);
         }
         note.textContent = err.message;
