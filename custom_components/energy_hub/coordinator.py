@@ -495,6 +495,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self.sharing.async_update(now.timestamp(), reading)
         if not self.demo and not self.closed:
             self.store.async_delay_save(self._data_to_save, SAVE_DELAY)
+        daily_updates: dict[str, Any] = {}
         snapshot = await self.hass.async_add_executor_job(
             partial(
                 build_snapshot,
@@ -510,8 +511,11 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 panel_modules=self.config_entry.options.get(CONF_PANEL_MODULES),
                 machine_cycles=self.tracker.cycles(),
                 forecast=demo.forecast(now.date()) if self.demo else self._forecast,
+                daily_out=daily_updates,
             )
         )
+        if daily_updates:
+            self.history.day(now.date()).update(daily_updates)
         snapshot["entities"]["configured"] = self._configured_entities()
         snapshot["planner"]["sharing"] = self.sharing.state()
         snapshot["laundry"] = any(a.door for a in self.tracker.appliances.values())

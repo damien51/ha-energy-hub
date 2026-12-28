@@ -103,6 +103,7 @@ class CycleDetector:
             "kwh": self._kwh,
             "eur": self._eur,
             "price": self._price,
+            "index": self._index,
             "anchor": self._anchor,
             "price_seconds": self._price_seconds,
         }
@@ -125,8 +126,17 @@ class CycleDetector:
                 return False
         except (KeyError, TypeError, ValueError, OverflowError):
             return False
+        raw_index = saved.get("index")
+        if raw_index is not None:
+            try:
+                raw_index = float(raw_index)
+                if not math.isfinite(raw_index) or raw_index < 0:
+                    raw_index = None
+            except (TypeError, ValueError):
+                raw_index = None
         self._start, self._active, self._last = start, active, last
         self._kwh, self._eur, self._price = kwh, eur, price
+        self._index = raw_index
         self._anchor, self._price_seconds, self._resuming = anchor, seconds, True
         return True
 
@@ -143,6 +153,9 @@ class CycleDetector:
             return None
         if self._resuming and kw is None and self._last is not None and t - self._last <= MAX_CYCLE_GAP:
             # The first coordinator refresh may precede the plug coming online.
+            return None
+        if self.running and kw is None and self._last is not None and t - self._last <= MAX_CYCLE_GAP:
+            # Transient unavailable reading mid-cycle: wait before closing/splitting.
             return None
         last, self._last = self._last, t
         dt = t - last if last is not None else 0.0
@@ -221,12 +234,16 @@ class DrawDetector:
     _index: float | None = None
     # The index before it went down: a new meter, or a sensor at 0 while it restarts.
     _before: float | None = None
+    _last_read: float | None = None
     _changed: float | None = None
     _open: Draw | None = None
 
     def feed(self, t: float, index: float) -> Draw | None:
+        if index < 0:
+            return None
         last, self._index = self._index, index
-        since, used = self._changed, index - last if last is not None else 0.0
+        last_read, self._last_read = self._last_read, t
+        used = index - last if last is not None else 0.0
         if used < 0:
             self._before = max(last, self._before or 0.0)
         elif self._before is not None and index >= self._before:
@@ -244,7 +261,7 @@ class DrawDetector:
         if self._open:
             self._open.end = t
             self._open.litres += used
-        elif used <= SMALL_DRAW_LITRES or (since is not None and t - since <= MAX_INDEX_GAP):
+        elif used <= SMALL_DRAW_LITRES or (last_read is not None and t - last_read <= MAX_INDEX_GAP):
             # The index moves by steps: the draw began before the first one, half a minute at least.
             self._open = Draw(t - 30, t, used)
         return closed

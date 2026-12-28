@@ -148,9 +148,12 @@ class Trace:
             while t < stop:
                 while i + 1 < len(self.points) and self.points[i + 1][0] <= t:
                     i += 1
-                until = min(self.points[i + 1][0] if i + 1 < len(self.points) else stop, stop)
-                if self.points and self.points[i][0] <= t:
-                    energy += self.points[i][1] * (until - t) / 3600
+                if self.points and t < self.points[i][0]:
+                    until = min(self.points[i][0], stop)
+                else:
+                    until = min(self.points[i + 1][0] if i + 1 < len(self.points) else stop, stop)
+                    if self.points and self.points[i][0] <= t:
+                        energy += self.points[i][1] * (until - t) / 3600
                 t = max(until, t + 1e-6)
             out.append(((stop - start) / 60, energy))
         return out

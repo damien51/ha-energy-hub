@@ -146,7 +146,9 @@ def _tank(
     level = levels[max(levels)]
     temps = {day: w.temp for day, (_, w) in past.items()}
     model = heating.tank_model(levels, temps, today, capacity)
-    month = heating.tank_used(levels, max(today - timedelta(days=30), min(levels)), max(levels), capacity)
+    target_start = today - timedelta(days=30)
+    first_level = min((d for d in levels if d >= target_start), default=min(levels))
+    month = heating.tank_used(levels, first_level, max(levels), capacity)
     price = tank.get("price")
     out |= {
         "level": _r(level, 0),
@@ -181,6 +183,7 @@ def build(
     today: date,
     forecast: dict[date, Weather],
     northern: bool = True,
+    avg_price: float | None = None,
 ) -> dict[str, Any] | None:
     """None when nothing says what the heating uses."""
     past = _past(history, today)
@@ -196,9 +199,10 @@ def build(
     month = [found for n in range(1, 31) if (found := _electric(inst, _day(history, today, n)))]
     drawn = sum(kwh for kwh, _ in month)
     gas_price = {**inst.meter_prices, **cfg.meter_prices}.get("gas")
+    elec_eur = sum(eur for _, eur in month)
     prices = {
         "gas": gas_price / factor if gas_price and factor else None,
-        "electricity": sum(eur for _, eur in month) / drawn if drawn > 0 else None,
+        "electricity": elec_eur / drawn if drawn > 0 and elec_eur > 0 else avg_price,
     }
     measured = {
         "gas": bool(inst.roles.get("gas_meter") or inst.meter_statistics.get("gas")),

@@ -46,16 +46,16 @@ def payback(
 ) -> Payback:
     """Monthly projection of the cumulated gain from today to ``horizon_years`` after commissioning."""
     total = gained_so_far
-    break_even = 0.0 if total >= net_cost > 0 else None
+    break_even = 0.0 if total >= net_cost else None
     months = max(round((horizon_years - age_years) * 12), 0)
     inverter_paid = age_years >= inverter_at_year
     for m in range(1, months + 1):
         years = m / 12
-        total += yearly_gain / 12 * (1 + price_growth) ** years * (1 - degradation * (age_years + years))
+        total += yearly_gain / 12 * (1 + price_growth) ** years * (1 - degradation) ** years
         if not inverter_paid and age_years + years >= inverter_at_year:
             total -= inverter_cost
             inverter_paid = True
         if break_even is None and total >= net_cost:
             break_even = years
-    share = min(gained_so_far / net_cost, 1.0) if net_cost > 0 else 1.0
+    share = max(min(gained_so_far / net_cost, 1.0), 0.0) if net_cost > 0 else 1.0
     return Payback(break_even, total - net_cost, share)

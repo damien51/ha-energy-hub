@@ -140,7 +140,9 @@ def simulate(
         price = [offer.slot_price(day.when, i * 30, colors) for i in range(SLOTS)]
         sun = [0.0] * SLOTS
         if kwp and shape and sky:
-            part = min(sky[month] * SKIES[day.when.toordinal() % len(SKIES)], BRIGHTEST) * kwp
+            delta = min(0.35 * sky[month], max(BRIGHTEST - sky[month], 0.0))
+            factors = (sky[month] + delta, sky[month], max(sky[month] - delta, 0.0))
+            part = min(factors[day.when.toordinal() % len(factors)], BRIGHTEST) * kwp
             ahead = utc_offsets[n] if utc_offsets else 0
             sun = [shape[month][(i - ahead) % SLOTS] * part for i in range(SLOTS)]
         cheap = _dispatch_cheap(price, day.drawn, capacity, step) if capacity and not kwp and not day.sent else None
@@ -164,6 +166,10 @@ def simulate(
                     charge = min(over, step, (capacity - stored) / ONE_WAY)
                     stored += charge * ONE_WAY
                     over -= charge
+                    room = step - charge
+                    if left > 0 and room > 0 and stored > 0:
+                        given = min(left, stored * ONE_WAY, room)
+                        stored -= given / ONE_WAY
                 else:
                     given = min(left, stored * ONE_WAY, step)
                     stored -= given / ONE_WAY

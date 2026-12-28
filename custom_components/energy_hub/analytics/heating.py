@@ -183,6 +183,8 @@ def runs_out(
 ) -> tuple[date | None, date | None]:
     """The day the tank reaches its reserve and the day it is empty, as far as the weather can be told."""
     at_reserve = today if level <= reserve else None
+    if level <= 0:
+        return at_reserve, today
     for n in range(1, days + 1):
         day = today + timedelta(days=n)
         if (w := weather(day)) is None:

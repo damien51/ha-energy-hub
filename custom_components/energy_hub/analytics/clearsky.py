@@ -18,9 +18,9 @@ TEMP_COEFF = -0.004
 ALBEDO = 0.2
 
 
-def default_azimuth(latitude: float) -> float:
+def default_azimuth(latitude: float | None) -> float:
     """Usual equator-facing azimuth (180 = south in the north, 0 = north in the south)."""
-    return 0.0 if latitude < 0 else 180.0
+    return 0.0 if latitude is not None and latitude < 0 else 180.0
 
 
 @dataclass(frozen=True, slots=True)
