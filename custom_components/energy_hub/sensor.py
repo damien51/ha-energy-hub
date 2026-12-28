@@ -350,13 +350,20 @@ class HubSensor(CoordinatorEntity[EnergyHubCoordinator], SensorEntity):
         gen = self.coordinator.data.get("generated")
         if not isinstance(gen, str):
             return None
-        now = datetime.fromisoformat(gen)
+        try:
+            now = datetime.fromisoformat(gen)
+        except ValueError:
+            return None
         key = self.entity_description.key
         if "month" in key:
             bill = self.coordinator.data.get("billing")
-            if isinstance(bill, dict) and bill.get("first"):
-                first = date.fromisoformat(bill["first"])
-                return datetime(first.year, first.month, first.day, tzinfo=now.tzinfo)
+            if isinstance(bill, dict) and isinstance(bill.get("first"), str):
+                try:
+                    first = date.fromisoformat(bill["first"])
+                except ValueError:
+                    pass
+                else:
+                    return datetime(first.year, first.month, first.day, tzinfo=now.tzinfo)
             return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
