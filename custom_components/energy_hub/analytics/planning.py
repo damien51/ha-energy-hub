@@ -111,9 +111,7 @@ def price_at(series: Mapping[datetime, float], when: datetime) -> float | None:
     """The price in force at ``when``: each entry lasts until the next one, an hour at most."""
     when_utc = when.astimezone(UTC)
     known = [
-        start
-        for start in series
-        if start.astimezone(UTC) <= when_utc < start.astimezone(UTC) + timedelta(hours=1)
+        start for start in series if start.astimezone(UTC) <= when_utc < start.astimezone(UTC) + timedelta(hours=1)
     ]
     return series[max(known)] if known else None
 

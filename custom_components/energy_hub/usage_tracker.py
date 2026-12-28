@@ -132,11 +132,7 @@ class UsageTracker:
             e["start"] <= round(start) and e["end"] >= round(active)
             for e in self.journal.events[-50:]
             if e.get("key") == key
-            or (
-                e["kind"] == "meal"
-                and saved.get("kind") == "cooking"
-                and (not e.get("keys") or key in e["keys"])
-            )
+            or (e["kind"] == "meal" and saved.get("kind") == "cooking" and (not e.get("keys") or key in e["keys"]))
         )
 
     @property

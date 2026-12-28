@@ -176,9 +176,7 @@ async def ws_simulate(hass: HomeAssistant, connection: websocket_api.ActiveConne
                 battery_kwh=msg["battery_kwh"],
                 offer_key=msg.get("offer"),
                 tilt=msg["tilt"],
-                azimuth=(
-                    msg["azimuth"] if msg.get("azimuth") is not None else default_azimuth(hass.config.latitude)
-                ),
+                azimuth=(msg["azimuth"] if msg.get("azimuth") is not None else default_azimuth(hass.config.latitude)),
             )
         )
     connection.send_result(msg["id"], result)

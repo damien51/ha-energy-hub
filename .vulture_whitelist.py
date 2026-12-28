@@ -24,6 +24,8 @@ _._attr_native_unit_of_measurement  # unused attribute (custom_components/energy
 _._attr_device_info  # unused attribute (custom_components/energy_hub/sensor.py:167)
 _.native_value  # unused property (custom_components/energy_hub/sensor.py:176)
 _.extra_state_attributes  # unused property (custom_components/energy_hub/sensor.py:182)
+_.last_reset  # unused property (custom_components/energy_hub/sensor.py:346)
+AZIMUTH  # used by scripts/screenshots.py
 charge_energy  # unused variable (custom_components/energy_hub/sources.py:102)
 discharge_energy  # unused variable (custom_components/energy_hub/sources.py:103)
 _.is_on  # unused property (custom_components/energy_hub/binary_sensor.py)

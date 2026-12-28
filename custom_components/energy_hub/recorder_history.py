@@ -30,12 +30,13 @@ _LOGGER = logging.getLogger(__name__)
 
 # The volumes read live as m³ (litres converted).
 VOLUME_FACTORS = {"L": 0.001, "m³": 1.0}
-UNITS = {
+UNITS: dict[str, str] = {
     "energy": UnitOfEnergy.KILO_WATT_HOUR,
     "power": UnitOfPower.KILO_WATT,
-    "apparent_power": UnitOfApparentPower.KILO_VOLT_AMPERE,
     "volume": UnitOfVolume.CUBIC_METERS,
 }
+if (kva := getattr(UnitOfApparentPower, "KILO_VOLT_AMPERE", None)) is not None:
+    UNITS["apparent_power"] = kva
 
 
 def rebuild_start(cfg: HubConfig, today: date) -> date:
@@ -193,11 +194,7 @@ async def async_rebuild(hass: HomeAssistant, history: History, inst: Installatio
                 return None
             day_key = local.date().isoformat()
             prev_key = (local.date() - timedelta(days=1)).isoformat()
-            colors = {
-                k: c
-                for k in (day_key, prev_key)
-                if (c := (history.days.get(k) or {}).get("color"))
-            } or None
+            colors = {k: c for k in (day_key, prev_key) if (c := (history.days.get(k) or {}).get("color"))} or None
             minute = local.hour * 60
             return (
                 offer.slot_price(local.date(), minute, colors) + offer.slot_price(local.date(), minute + 30, colors)

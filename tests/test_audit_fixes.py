@@ -209,9 +209,7 @@ async def test_coordinator_clamps_pv_converts_cells_and_handles_notify_errors(ha
 async def test_sources_prefer_live_over_restored_and_clear_alternatives(hass: HomeAssistant) -> None:
     reg = er.async_get(hass)
     reg.async_get_or_create("sensor", "forecast_solar", "tomorrow", suggested_object_id="energy_production_tomorrow")
-    reg.async_get_or_create(
-        "sensor", "solcast_solar", "tomorrow", suggested_object_id="solcast_pv_forecast_tomorrow"
-    )
+    reg.async_get_or_create("sensor", "solcast_solar", "tomorrow", suggested_object_id="solcast_pv_forecast_tomorrow")
     hass.states.async_set("sensor.energy_production_tomorrow", "unavailable", {"restored": True})
     hass.states.async_set("sensor.solcast_pv_forecast_tomorrow", "12.4", {"unit_of_measurement": "kWh"})
 

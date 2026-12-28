@@ -24,8 +24,6 @@ SLOT_HOURS = 0.5
 CLEARNESS = (0.42, 0.48, 0.55, 0.60, 0.61, 0.64, 0.66, 0.65, 0.61, 0.52, 0.43, 0.38)
 CLEARNESS_LATITUDE = 47.0
 CLEARNESS_PER_DEGREE = 0.012
-# Three days out of a week or so: a bright one, an ordinary one, a dull one.
-SKIES = (1.35, 1.0, 0.65)
 BRIGHTEST = 0.98
 # Usable share of the battery's capacity, its efficiency one way, and how much of it can move in an hour.
 USABLE = 0.9

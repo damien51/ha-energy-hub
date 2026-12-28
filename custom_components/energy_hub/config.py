@@ -145,6 +145,7 @@ KWH_PER_M3 = 11.2
 KINDS = ("base", "hphc", "tempo", "ejp", "weekend", "weekend_hphc", "flex")
 OFFPEAK_RE = r"^\s*\d{1,2}:\d{2}-\d{1,2}:\d{2}(\s*,\s*\d{1,2}:\d{2}-\d{1,2}:\d{2})*\s*$"
 
+
 def _finite(minimum: float | None = None, maximum: float | None = 1e9, *, min_included: bool = True) -> Any:
     def _check(value: float) -> float:
         if not math.isfinite(value):

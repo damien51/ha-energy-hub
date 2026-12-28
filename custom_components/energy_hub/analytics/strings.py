@@ -222,7 +222,6 @@ def unit_losses(
     shading: list[tuple[str | None, Any]] | None = None,
     today_clipping: float = 0.0,
     soiling_days: int = SOILING_DAYS,
-    degradation_days: int = 730,
 ) -> dict[str, UnitLoss]:
     """Each declared unit's own losses, from its own clear-sky expectation.
 
