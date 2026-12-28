@@ -18,6 +18,11 @@ TEMP_COEFF = -0.004
 ALBEDO = 0.2
 
 
+def default_azimuth(latitude: float) -> float:
+    """Usual equator-facing azimuth (180 = south in the north, 0 = north in the south)."""
+    return 0.0 if latitude < 0 else 180.0
+
+
 @dataclass(frozen=True, slots=True)
 class Plane:
     """One orientation of panels: peak power in kWp, tilt from horizontal and azimuth (180 = south), in degrees."""
@@ -49,14 +54,14 @@ def solar_position(when: datetime, latitude: float, longitude: float) -> tuple[f
         - 0.002697 * math.cos(3 * gamma)
         + 0.00148 * math.sin(3 * gamma)
     )
-    true_solar_minutes = hour * 60 + eqtime + 4 * longitude
+    true_solar_minutes = (hour * 60 + eqtime + 4 * longitude) % 1440
     hour_angle = math.radians(true_solar_minutes / 4 - 180)
     lat = math.radians(latitude)
     cos_zenith = math.sin(lat) * math.sin(decl) + math.cos(lat) * math.cos(decl) * math.cos(hour_angle)
     cos_zenith = max(-1.0, min(1.0, cos_zenith))
     zenith = math.acos(cos_zenith)
     sin_zenith = math.sin(zenith)
-    if sin_zenith < 1e-9:
+    if sin_zenith < 1e-9 or abs(math.cos(lat)) < 1e-9:
         return math.degrees(zenith), 180.0
     cos_az = (math.sin(decl) - math.sin(lat) * cos_zenith) / (math.cos(lat) * sin_zenith)
     azimuth = math.degrees(math.acos(max(-1.0, min(1.0, cos_az))))

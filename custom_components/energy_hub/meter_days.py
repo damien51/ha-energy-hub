@@ -66,7 +66,11 @@ def payload(
         if not household.has_meter(inst, kind):
             continue
         past = older.used.get(kind, {})
-        keys = [k for k in {*past, *history.days, *history.meter_days.get(kind, {})} if k <= today.isoformat()]
+        keys = [
+            k
+            for k in {*past, *history.days, *history.meter_days.get(kind, {}), *history.meter_gaps.get(kind, {})}
+            if k <= today.isoformat()
+        ]
         known = {k: v for k in keys if (v := past.get(k, meter_used(history, kind, k))) is not None}
         if not known:
             continue

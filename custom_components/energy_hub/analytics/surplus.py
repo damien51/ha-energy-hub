@@ -18,6 +18,8 @@ MANUAL_SECONDS = 3600
 SILENT_SECONDS = 180
 # A stop that did not get through (a switch out of reach) is asked again this often.
 ASK_AGAIN_SECONDS = 60
+# Give a slow switch one coordinator cycle to report ON before assuming someone turned it off.
+START_GRACE_SECONDS = 35
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,16 +46,21 @@ class Sharing:
         """The surplus (kW) of the last readings; negative when the home draws from the grid."""
         if len(self._seen) < READINGS:
             return None
+        newest = self._seen[-1][0]
+        if newest - self._seen[0][0] > SILENT_SECONDS:
+            return None
         return -sum(kw for _t, kw in self._seen) / len(self._seen)
 
     def decide(self, t: float, grid_kw: float | None, on: Mapping[str, bool | None]) -> tuple[str, bool] | None:
         """The one switch to make now, (entity, on or off): the next one waits for the meter to show this one."""
         for entity in list(self.started):
-            if on.get(entity) is False:
+            if on.get(entity) is False and t - self.started[entity] >= START_GRACE_SECONDS:
                 del self.started[entity]
                 asked = self.stopping.pop(entity, None)
                 # Stopped here, it is not started again right after: the clouds come and go.
                 self.held[entity] = t + (MANUAL_SECONDS if asked is None else self._least(entity))
+        while self._seen and t - self._seen[0][0] > SILENT_SECONDS:
+            self._seen.popleft()
         if grid_kw is not None:
             self._seen.append((t, grid_kw))
         if grid_kw is not None or self._heard is None:
@@ -63,13 +70,15 @@ class Sharing:
             if on.get(entity) and t - asked >= ASK_AGAIN_SECONDS:
                 return self._stop(t, entity)
         left = [entity for entity in self.started if entity not in self.stopping]
-        if grid_kw is None and left and t - self._heard > SILENT_SECONDS:
-            # Nothing says any more whether there is a surplus.
-            return self._stop(t, left[-1])
+        running = [d for d in self.devices if d.entity in left]
+        if grid_kw is None:
+            if left and t - self._heard > SILENT_SECONDS:
+                # Nothing says any more whether there is a surplus; stop the least important first.
+                return self._stop(t, running[-1].entity if running else left[-1])
+            return None
         surplus = self.available
         if surplus is None:
             return None
-        running = [d for d in self.devices if d.entity in left]
         if surplus < -MARGIN_KW:
             # The least important first, among those that ran long enough.
             stoppable = [d for d in running if t - self.started[d.entity] >= d.minutes * 60]

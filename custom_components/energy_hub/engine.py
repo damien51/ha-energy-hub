@@ -25,7 +25,7 @@ from .analytics.battery import (
     soh_from_charge,
 )
 from .analytics.cells import DEFAULT_THRESHOLD_MV, days_to_threshold, summarize
-from .analytics.clearsky import Plane
+from .analytics.clearsky import Plane, default_azimuth
 from .analytics.clipping import clipping_day, clipping_threshold
 from .analytics.degradation import MIN_DAYS as DEGRADATION_DAYS
 from .analytics.degradation import degradation_yoy
@@ -548,7 +548,7 @@ def build_snapshot(
         reading,
         now,
         day_kinds,
-        cfg.planes or ([Plane(kwp)] if kwp else []),
+        cfg.planes or ([Plane(kwp, azimuth=default_azimuth(latitude))] if kwp else []),
         latitude,
         longitude,
     )

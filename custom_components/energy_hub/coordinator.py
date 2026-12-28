@@ -11,9 +11,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from homeassistant.components.notify import NotifyEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import CoreState, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
@@ -24,7 +26,14 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import demo, demo_usages, recorder_history
 from .analytics.battery import energy_left_kind
-from .analytics.clearsky import CONDITION_CLOUDS, Plane, clearsky_power, cloud_factor, measured_factor
+from .analytics.clearsky import (
+    CONDITION_CLOUDS,
+    Plane,
+    clearsky_power,
+    cloud_factor,
+    default_azimuth,
+    measured_factor,
+)
 from .analytics.heating import Weather
 from .analytics.planning import price_at, price_series
 from .analytics.tariffs import normalize_color
@@ -72,6 +81,7 @@ TRANSLATED = frozenset(p.stem for p in (Path(__file__).parent / "translations").
 type EnergyHubConfigEntry = ConfigEntry[EnergyHubCoordinator]
 
 POWER_FACTORS = {"W": 0.001, "VA": 0.001, "kW": 1.0, "kVA": 1.0, "MW": 1000.0, "mW": 1e-6}
+POWER_FACTORS_LOWER = {k.lower(): v for k, v in POWER_FACTORS.items()}
 # What a supplier counted itself since the first of the month and of the year.
 SUPPLIER_TOTALS = ("month", "month_cost", "this_year")
 ENERGY_FACTORS = {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0}
@@ -125,6 +135,16 @@ def soh_percent(state: State | None) -> float | None:
     return value if value <= SOH_MAX else None
 
 
+def _temp_c(state: State | None) -> float | None:
+    value = _number(state)
+    if value is None or state is None:
+        return None
+    unit = state.attributes.get("unit_of_measurement")
+    if unit in (UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.KELVIN):
+        return TemperatureConverter.convert(value, unit, UnitOfTemperature.CELSIUS)
+    return value
+
+
 def power_kw(state: State | None) -> float | None:
     """A power state in kW, whatever its unit (W when the unit is missing and the value is large)."""
     value = _number(state)
@@ -133,6 +153,8 @@ def power_kw(state: State | None) -> float | None:
     unit = state.attributes.get("unit_of_measurement")
     if unit in POWER_FACTORS:
         return value * POWER_FACTORS[unit]
+    if isinstance(unit, str) and (factor := POWER_FACTORS_LOWER.get(unit.strip().lower())) is not None:
+        return value * factor
     return value / 1000 if abs(value) > 100 else value
 
 
@@ -328,6 +350,8 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         inst = self.installation
         try:
             inst.meter_units = await recorder_history.async_read_meter_statistics(self.hass, self.history, inst)
+            if gas_unit := inst.meter_units.get("gas"):
+                follow_gas_unit(self.cfg, gas_unit)
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Energy Hub: the water or gas statistics could not be read", exc_info=True)
 
@@ -350,8 +374,14 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await get_instance(self.hass).async_block_till_done()
             await self._async_read_meters()
         first = recorder_history.first_days(self.history, inst)
-        # The past does not change: read once a day, or when the history starts on another day.
-        key = (dt_util.now().date(), first, inst.meter_statistics, inst.meter_costs)
+        # The past does not change: read once a day, or when the history starts on another day or meters change.
+        live_meters = (
+            inst.roles.get("water_meter"),
+            inst.roles.get("gas_meter"),
+            tuple(sorted(inst.more_meters.get("water", ()))),
+            tuple(sorted(inst.more_meters.get("gas", ()))),
+        )
+        key = (dt_util.now().date(), first, inst.meter_statistics, inst.meter_costs, live_meters)
         if self._older_days is None or self._older_days[0] != key:
             try:
                 self._older_days = (key, await recorder_history.async_read_older_days(self.hass, inst, first))
@@ -552,6 +582,8 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         units = self._units(inst.units)
         strings = self._units(inst.strings)
         pv = role_sum_kw("pv_power")
+        if pv is not None:
+            pv = max(pv, 0.0)
         if pv is None and (strings or units):
             kept = inst.strings if strings else inst.units
             values = strings or units
@@ -602,10 +634,10 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     p,
                     soh=soh_percent(get(b.soh)) if b.soh else None,
                     cycles=_number(get(b.cycles)) if b.cycles else None,
-                    temperature=_number(get(b.temperature)) if b.temperature else None,
+                    temperature=_temp_c(get(b.temperature)) if b.temperature else None,
                     capacity_kwh=cap,
                     cells=cells,
-                    cell_temps=[v for v in (_number(get(e)) for e in b.cell_temperatures) if v is not None],
+                    cell_temps=[v for v in (_temp_c(get(e)) for e in b.cell_temperatures) if v is not None],
                     cells_per_module=b.cells_per_module,
                     modules=[_module_reading(self.hass, module) for module in b.modules],
                 )
@@ -657,8 +689,8 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 import_price=self._price(now, color, ahead),
                 export_price=self._export_price(),
                 # The Tempo day starts at 6:00: before that the colour entity still shows yesterday's. An EJP day
-                # ends at 1:00, and its entity follows the calendar.
-                day_color=color if now.hour >= (1 if ejp else 6) else None,
+                # ends at 1:00, and Zen Flex starts at 0:00.
+                day_color=color if now.hour >= (0 if offer and offer.kind == "flex" else 1 if ejp else 6) else None,
                 units=units or {},
                 strings=strings,
                 batteries=batteries,
@@ -858,7 +890,9 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         out: dict[str, tuple[float, str]] = {}
         for kind, role in METERS.items():
             state = self._role_state(role)
-            if (value := _number(state)) is None:
+            if state is None or state.attributes.get("restored"):
+                continue
+            if (value := _number(state)) is None or value < 0:
                 continue
             unit = str(state.attributes.get("unit_of_measurement") or ("kWh" if kind == "electricity" else "m³"))
             if unit in ENERGY_FACTORS:
@@ -976,7 +1010,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             kwp, _estimated = estimate_kwp(self.cfg, self.history)
             if not kwp:
                 return None
-            planes = [Plane(kwp)]
+            planes = [Plane(kwp, azimuth=default_azimuth(self.hass.config.latitude))]
         return clearsky_power(now, self.hass.config.latitude, self.hass.config.longitude, planes)
 
     # ---- alerts
@@ -1024,10 +1058,30 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Send through a notify entity (`notify.send_message`, Notify Hub's way) or a legacy notify action."""
         data = {"title": "Energy Hub", "message": message}
         domain, _, service = target.partition(".")
-        if domain == "notify" and self.hass.states.get(target) is not None:
-            await self.hass.services.async_call("notify", "send_message", {"entity_id": target, **data}, blocking=False)
+        if domain == "notify" and (state := self.hass.states.get(target)) is not None:
+            features = state.attributes.get("supported_features")
+            payload = {"entity_id": target, "message": message}
+            include_title = not (isinstance(features, int) and not (features & NotifyEntityFeature.TITLE))
+            if include_title:
+                payload["title"] = "Energy Hub"
+            try:
+                await self.hass.services.async_call("notify", "send_message", payload, blocking=False)
+            except ServiceValidationError:
+                if include_title:
+                    payload.pop("title", None)
+                    try:
+                        await self.hass.services.async_call("notify", "send_message", payload, blocking=False)
+                    except HomeAssistantError as err:
+                        _LOGGER.warning("Energy Hub: notify target %s failed: %s", target, err)
+                else:
+                    _LOGGER.warning("Energy Hub: notify target %s rejected notification", target)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Energy Hub: notify target %s failed: %s", target, err)
         elif self.hass.services.has_service(domain, service):
-            await self.hass.services.async_call(domain, service, data, blocking=False)
+            try:
+                await self.hass.services.async_call(domain, service, data, blocking=False)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Energy Hub: notify target %s failed: %s", target, err)
         else:
             _LOGGER.warning("Energy Hub: notify target %s not found", target)
 

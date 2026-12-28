@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from . import views
+from .analytics.clearsky import default_azimuth
 from .analytics.simulate import MIN_DAYS, Day, Result, clearness, shapes, simulate, whole_year
 from .config import HubConfig
 from .const import DOMAIN
@@ -141,7 +142,7 @@ def run(
         vol.Optional("battery_kwh", default=0): vol.All(vol.Coerce(float), vol.Range(min=0, max=60)),
         vol.Optional("offer"): vol.Any(None, str),
         vol.Optional("tilt", default=TILT): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
-        vol.Optional("azimuth", default=AZIMUTH): vol.All(vol.Coerce(float), vol.Range(min=0, max=360)),
+        vol.Optional("azimuth"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=360))),
     }
 )
 @websocket_api.async_response
@@ -172,7 +173,9 @@ async def ws_simulate(hass: HomeAssistant, connection: websocket_api.ActiveConne
                 battery_kwh=msg["battery_kwh"],
                 offer_key=msg.get("offer"),
                 tilt=msg["tilt"],
-                azimuth=msg["azimuth"],
+                azimuth=(
+                    msg["azimuth"] if msg.get("azimuth") is not None else default_azimuth(hass.config.latitude)
+                ),
             )
         )
     connection.send_result(msg["id"], result)
