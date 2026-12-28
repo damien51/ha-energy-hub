@@ -840,6 +840,46 @@ async def test_a_fronius_battery_charged_from_the_grid(hass: HomeAssistant, batt
     )
 
 
+@pytest.mark.parametrize("declared", [True, False])
+@pytest.mark.parametrize(
+    ("other", "soc", "found"),
+    [
+        (False, "sensor.ladezustand", True),
+        (True, "sensor.ladezustand", True),  # Fronius gives its SoC: not the other battery's
+        (False, "sensor.other_brand_soc", False),  # even alone, a battery of another brand is not Fronius's
+        (True, "sensor.other_brand_soc", False),
+    ],
+)
+async def test_a_battery_of_the_energy_dashboard_finds_its_fronius_power(
+    hass: HomeAssistant, declared: bool, other: bool, soc: str, found: bool
+) -> None:
+    """The Energy dashboard names the battery first, with its SoC and no power (#153)."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.energy_hub.sources import discover, load_profiles
+
+    hub = MockConfigEntry(domain="fronius")
+    hub.add_to_hass(hass)
+    owner = dr.async_get(hass).async_get_or_create(config_entry_id=hub.entry_id, identifiers={("fronius", "net")})
+    for key, name in (
+        ("power_battery_charge", "ladeleistung"),
+        ("power_battery_discharge", "entladeleistung"),
+        ("state_of_charge", "ladezustand"),
+    ):
+        er.async_get(hass).async_get_or_create(
+            "sensor", "fronius", key, suggested_object_id=name, device_id=owner.id, translation_key=key
+        )
+    sources = [{"type": "battery", "stat_energy_from": "sensor.out", "stat_energy_to": "sensor.in", "stat_soc": soc}]
+    if other:
+        sources.append({"type": "battery", "stat_energy_from": "sensor.out2", "stat_soc": "sensor.other_soc"})
+    cfg = parse({"batteries": {"house": {"soc": soc}}} if declared else {})
+    inst = discover(hass, cfg, {"energy_sources": sources}, load_profiles())
+    by_soc = {b.soc: (b.charge_power, b.discharge_power) for b in inst.batteries}
+    assert by_soc[soc] == (("sensor.ladeleistung", "sensor.entladeleistung") if found else (None, None))
+    assert by_soc.get("sensor.other_soc", (None, None)) == (None, None)
+
+
 @pytest.mark.parametrize(
     "battery",
     [
