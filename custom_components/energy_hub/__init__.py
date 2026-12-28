@@ -137,6 +137,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -
     if not unloaded:
         return False
     entry.runtime_data.closed = True
+    await entry.runtime_data.async_shutdown()
     entry.runtime_data.tracker.stop()
     if entry.disabled_by:
         # A mere reload (a setting saved) lets them run: they are followed again right after.
@@ -168,7 +169,7 @@ def _applied(entry: EnergyHubConfigEntry) -> dict[str, Any]:
 
 
 async def _async_reload(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> None:
-    if entry.runtime_data.applied_options == _applied(entry):
+    if hass.is_stopping or entry.runtime_data.applied_options == _applied(entry):
         return
     await hass.config_entries.async_reload(entry.entry_id)
 
