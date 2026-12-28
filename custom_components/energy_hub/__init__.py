@@ -70,6 +70,7 @@ PANEL_REMOVE_DELAY = 10
 DATA_YAML = f"{DOMAIN}_yaml"
 # Sent with the new coordinator at each (re)load: the open panels follow it.
 SIGNAL_LOADED = f"{DOMAIN}_loaded"
+SIGNAL_UNLOADED = f"{DOMAIN}_unloaded"
 
 CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): YAML_SCHEMA}, extra=vol.ALLOW_EXTRA)
 
@@ -117,6 +118,7 @@ async def _file_url(hass: HomeAssistant, filename: str) -> tuple[str, str]:
 async def async_setup_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> bool:
     cfg = parse(hass.data.get(DATA_YAML), dict(entry.options))
     coordinator = EnergyHubCoordinator(hass, entry, cfg)
+    entry.async_on_unload(coordinator.tracker.stop)
     await coordinator.async_setup()
     await coordinator.async_config_entry_first_refresh()
     coordinator.applied_options = _applied(entry)
@@ -131,18 +133,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) ->
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> bool:
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not unloaded:
+        return False
     entry.runtime_data.closed = True
     entry.runtime_data.tracker.stop()
     if entry.disabled_by:
         # A mere reload (a setting saved) lets them run: they are followed again right after.
         await entry.runtime_data.sharing.async_stop()
     await entry.runtime_data.async_save()
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unloaded:
-        async_call_later(
-            hass, PANEL_REMOVE_DELAY, HassJob(partial(_async_check_panel_later, hass), cancel_on_shutdown=True)
-        )
-    return unloaded
+    async_dispatcher_send(hass, SIGNAL_UNLOADED, entry.runtime_data)
+    async_call_later(
+        hass, PANEL_REMOVE_DELAY, HassJob(partial(_async_check_panel_later, hass), cancel_on_shutdown=True)
+    )
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: EnergyHubConfigEntry) -> None:
@@ -290,11 +294,18 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
             return
         follow(new)
 
+    @callback
+    def unloaded(gone: EnergyHubCoordinator) -> None:
+        if gone is coordinator:
+            unfollow()
+
     unsub = async_dispatcher_connect(hass, SIGNAL_LOADED, reloaded)
+    unsub_unload = async_dispatcher_connect(hass, SIGNAL_UNLOADED, unloaded)
 
     @callback
     def close() -> None:
         unsub()
+        unsub_unload()
         unfollow()
 
     connection.subscriptions[msg["id"]] = close

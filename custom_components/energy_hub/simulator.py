@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from functools import partial
 from typing import Any
@@ -160,10 +161,12 @@ async def ws_simulate(hass: HomeAssistant, connection: websocket_api.ActiveConne
         connection.send_error(msg["id"], "in_progress", "A simulation is already running")
         return
     async with lock:
+        # Shallow-copy days dict so concurrent event-loop history mutations cannot raise RuntimeError.
+        history_copy = replace(coordinator.history, days=dict(coordinator.history.days))
         result = await hass.async_add_executor_job(
             partial(
                 run,
-                coordinator.history,
+                history_copy,
                 coordinator.cfg,
                 coordinator.installation,
                 dt_util.now(),

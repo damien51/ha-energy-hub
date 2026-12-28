@@ -126,14 +126,17 @@ def soc_projection(
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     per_hour = power_kw / capacity_kwh * 100
     points = [[now.timestamp(), soc]]
-    t, level = now, soc
-    while t < midnight:
-        t += timedelta(minutes=15)
+    ts, end_ts, level = now.timestamp(), midnight.timestamp(), soc
+    while ts < end_ts:
+        ts = min(ts + 900, end_ts)
         level += per_hour / 4
-        if level >= 100 or level <= reserve:
-            points.append([t.timestamp(), 100.0 if level >= 100 else reserve])
+        if per_hour > 0 and level >= 100:
+            points.append([ts, 100.0])
             break
-        points.append([t.timestamp(), round(level, 1)])
+        if per_hour < 0 and level <= reserve:
+            points.append([ts, reserve])
+            break
+        points.append([ts, round(level, 1)])
     return points
 
 

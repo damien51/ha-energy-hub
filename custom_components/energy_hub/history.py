@@ -7,6 +7,7 @@ degradation, shading, string mismatch, battery health). Everything is plain JSON
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
@@ -283,21 +284,23 @@ class History:
 
     # ---- persistence
     def to_json(self) -> dict[str, Any]:
-        return {
-            "buckets": self.buckets,
-            "days": self.days,
-            "bins": self.bins,
-            "unit_bins": self.unit_bins,
-            "energy_left": self.energy_left,
-            "energy_left_kinds": self.energy_left_kinds,
-            "rebuilt": self.rebuilt,
-            "indexes": self.indexes,
-            "meter_days": self.meter_days,
-            "meter_costs": self.meter_costs,
-            "indexes_at": self.indexes_at,
-            "meter_gaps": self.meter_gaps,
-            "told": self.told,
-        }
+        return copy.deepcopy(
+            {
+                "buckets": self.buckets,
+                "days": self.days,
+                "bins": self.bins,
+                "unit_bins": self.unit_bins,
+                "energy_left": self.energy_left,
+                "energy_left_kinds": self.energy_left_kinds,
+                "rebuilt": self.rebuilt,
+                "indexes": self.indexes,
+                "meter_days": self.meter_days,
+                "meter_costs": self.meter_costs,
+                "indexes_at": self.indexes_at,
+                "meter_gaps": self.meter_gaps,
+                "told": self.told,
+            }
+        )
 
     @classmethod
     def from_json(cls, data: dict[str, Any] | None) -> History:
@@ -327,6 +330,7 @@ class History:
         The days are swapped in as a new dict: the snapshot, built in a worker thread, may be reading the old one.
         """
         days = dict(self.days)
+        new_gaps = {kind: dict(gaps) for kind, gaps in self.meter_gaps.items()}
         written = 0
         for key, record in records.items():
             current = days.get(key)
@@ -338,11 +342,12 @@ class History:
                     days[key] = {**current, **missing}
                 continue
             days[key] = record
-            for kind, gaps in self.meter_gaps.items():
+            for kind, gaps in new_gaps.items():
                 if kind in record:
                     # The recorder knows better than a share.
                     gaps.pop(key, None)
             written += 1
+        self.meter_gaps = new_gaps
         keys = sorted(days)
         for key in keys[:-DAYS_KEPT]:
             del days[key]

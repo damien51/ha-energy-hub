@@ -6,6 +6,8 @@ record uses and checkpoint running cycles so that short Home Assistant restarts 
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import re
 import time
 from collections import deque
@@ -100,6 +102,7 @@ class UsageTracker:
         self._pending_cycles: dict[str, dict[str, Any]] = {}
         self._save_due: float | None = None
         self._checkpoint_dirty = False
+        self._save_lock = asyncio.Lock()
         self._draws = DrawDetector()
         self._recent: deque[Draw] = deque(maxlen=12)
         self._uses, self._check = Recogniser(), Check()
@@ -128,7 +131,12 @@ class UsageTracker:
         return any(
             e["start"] <= round(start) and e["end"] >= round(active)
             for e in self.journal.events[-50:]
-            if e.get("key") == key or (e["kind"] == "meal" and saved.get("kind") == "cooking")
+            if e.get("key") == key
+            or (
+                e["kind"] == "meal"
+                and saved.get("kind") == "cooking"
+                and (not e.get("keys") or key in e["keys"])
+            )
         )
 
     @property
@@ -156,11 +164,15 @@ class UsageTracker:
             if a.cycles.running
         }
 
+    def _journal_to_json(self) -> dict[str, Any]:
+        return copy.deepcopy(self.journal.to_json())
+
     async def async_save(self) -> None:
-        if self.journal.last_id or self.journal.counts:
-            await self.store.async_save(self.journal.to_json())
-        if self.has_checkpoint:
-            await self.cycles_store.async_save(self._snapshot())
+        async with self._save_lock:
+            if self.journal.last_id or self.journal.counts:
+                await self.store.async_save(self._journal_to_json())
+            if self.has_checkpoint:
+                await self.cycles_store.async_save(self._snapshot())
 
     @callback
     def stop(self) -> None:
@@ -212,16 +224,20 @@ class UsageTracker:
                 a.minutes = [(e["end"] - e["start"]) / 60 for e in past]
                 a.kwh = [e["kwh"] for e in past if e.get("kwh")]
                 saved = self._pending_cycles.pop(c.key, None)
-                if (
-                    self.enabled
-                    and isinstance(saved, dict)
-                    and (saved.get("power"), saved.get("energy"), saved.get("kind")) == (c.power, c.energy, kind)
-                    and cycles.resume(saved.get("detector", {}), dt_util.utcnow().timestamp())
-                ):
-                    a.litres = saved.get("litres", 0.0)
-                    a.level = saved.get("level")
-                    for at, kw in saved.get("points", []):
-                        a.trace.add(at, kw)
+                if saved is not None:
+                    resumed = (
+                        self.enabled
+                        and isinstance(saved, dict)
+                        and (saved.get("power"), saved.get("energy"), saved.get("kind")) == (c.power, c.energy, kind)
+                        and cycles.resume(saved.get("detector", {}), dt_util.utcnow().timestamp())
+                    )
+                    if resumed:
+                        a.litres = saved.get("litres", 0.0)
+                        a.level = saved.get("level")
+                        for at, kw in saved.get("points", []):
+                            a.trace.add(at, kw)
+                    else:
+                        self._checkpoint_dirty = True
         watched = frozenset(
             e
             for e in (
@@ -559,7 +575,7 @@ class UsageTracker:
 
     @callback
     def _save_later(self, delay: int = SAVE_DELAY) -> None:
-        self.store.async_delay_save(self.journal.to_json, delay)
+        self.store.async_delay_save(self._journal_to_json, delay)
 
     @callback
     def _checkpoint_later(self, delay: int) -> None:
@@ -571,12 +587,13 @@ class UsageTracker:
         self.cycles_store.async_delay_save(self._snapshot, delay)
 
     async def async_clear(self) -> None:
-        self.journal = Journal()
-        self._pending_cycles.clear()
-        self._save_due = None
-        self._checkpoint_dirty = False
-        for a in self.appliances.values():
-            a.cycles = CycleDetector(a.cycles.quiet)
-            a.trace, a.litres, a.level = Trace(), 0.0, None
-        await self.store.async_remove()
-        await self.cycles_store.async_remove()
+        async with self._save_lock:
+            self.journal = Journal()
+            self._pending_cycles.clear()
+            self._save_due = None
+            self._checkpoint_dirty = False
+            for a in self.appliances.values():
+                a.cycles = CycleDetector(a.cycles.quiet)
+                a.trace, a.litres, a.level = Trace(), 0.0, None
+            await self.store.async_remove()
+            await self.cycles_store.async_remove()

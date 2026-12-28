@@ -20,7 +20,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig, TextSelector, TextSelectorConfig
 
 from .config import INSTALLATION_ITEMS, ROLES, entity_ids
-from .const import CONF_DEMO, CONF_ENTITIES, CONF_SHOW_PANEL, DOMAIN
+from .const import CONF_DEMO, CONF_ENTITIES, CONF_IGNORE, CONF_SHOW_PANEL, DOMAIN
 
 
 def _schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -103,7 +103,10 @@ class EnergyHubOptionsFlow(OptionsFlow):
                 ids = entity_ids(value)
                 if ids:
                     chosen[role] = ids
-            self._options[CONF_ENTITIES] = chosen
+            if chosen:
+                self._options[CONF_ENTITIES] = chosen
+            else:
+                self._options.pop(CONF_ENTITIES, None)
             return await self.async_step_installation()
         return self.async_show_form(step_id="entities", data_schema=_entities_schema(current))
 
@@ -137,4 +140,26 @@ class EnergyHubOptionsFlow(OptionsFlow):
             return self.async_show_form(
                 step_id="installation", data_schema=_installation_schema(defaults), errors=errors
             )
-        return self.async_create_entry(data=self._options)
+        merged = dict(self.config_entry.options)
+        for key in (*self._options.keys(),):
+            if key in INSTALLATION_ITEMS or key == CONF_ENTITIES or key in ("demo", "show_panel"):
+                merged[key] = self._options[key]
+        if CONF_ENTITIES not in self._options:
+            merged.pop(CONF_ENTITIES, None)
+        for key in INSTALLATION_ITEMS:
+            if key not in self._options:
+                merged.pop(key, None)
+        redeclared = {
+            e
+            for key in ("strings", "panels")
+            for u in merged.get(key) or []
+            for e in (u.get("power"), u.get("voltage"), u.get("current"))
+            if e
+        }
+        if redeclared and CONF_IGNORE in merged:
+            kept = [e for e in merged[CONF_IGNORE] if e not in redeclared]
+            if kept:
+                merged[CONF_IGNORE] = kept
+            else:
+                merged.pop(CONF_IGNORE, None)
+        return self.async_create_entry(data=merged)

@@ -141,12 +141,15 @@ class Journal:
         meal = next((e for e in reversed(self.events[-10:]) if e["kind"] == "meal"), None)
         near = meal and cycle.start - meal["end"] < SAME_MEAL_SECONDS and meal["start"] - cycle.end < SAME_MEAL_SECONDS
         if not near:
-            self.add("meal", cycle.start, cycle.end, name=name, kwh=_r(cycle.kwh, 2), eur=eur)
+            self.add("meal", cycle.start, cycle.end, name=name, kwh=_r(cycle.kwh, 2), eur=eur, keys=[key])
             return
         meal["start"], meal["end"] = min(meal["start"], round(cycle.start)), max(meal["end"], round(cycle.end))
         meal["kwh"], meal["eur"] = _r(meal["kwh"] + cycle.kwh, 2), _r(meal["eur"] + eur)
         if name not in meal["name"].split(", "):
             meal["name"] += f", {name}"
+        keys = meal.setdefault("keys", [])
+        if key not in keys:
+            keys.append(key)
 
     def add_draw(
         self,
