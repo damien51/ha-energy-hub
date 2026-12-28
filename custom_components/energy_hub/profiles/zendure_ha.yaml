@@ -8,6 +8,8 @@ roles:
 units:
   power: ['solar_power(\d)$', 'solar_input_power_(\d)$']
 battery:
+  dc_input: ['solar_input_power$']
+  ac_input: ['grid_input_power$']
   soc: ['electric_level$']
   power: ['pack_input_power$']
   soh: ['soh$']

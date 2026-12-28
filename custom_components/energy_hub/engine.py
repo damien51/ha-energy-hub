@@ -422,6 +422,11 @@ def build_snapshot(
                 "platform": src.platform if src else "",
                 "soc": _r(b.soc, 1),
                 "power_kw": _r(b.power_kw, 3),
+                **(
+                    {"dc_input_kw": _r(b.dc_input_kw, 3), "ac_input_kw": _r(b.ac_input_kw, 3)}
+                    if b.dc_input_kw is not None and b.ac_input_kw is not None
+                    else {}
+                ),
                 "state": state,
                 "capacity_kwh": cap,
                 "capacity_estimated": cap_estimated,

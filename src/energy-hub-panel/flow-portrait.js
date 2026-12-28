@@ -107,20 +107,11 @@ export function ehFlowPortrait(p, f) {
   badges += badge(249, 255, -grid, gridColour, homeName, gridName);
   cards += card(network, 'transmission-tower', EH_BLUE, gridName, p._kw(grid), line(ehEsc(gridState)) + line(gridDay));
   if (cons.length) {
-    // The consumers hang from a trunk under the home, two per row; a lone last one is centred. The trunk is a plain
-    // track, as wide as the links it carries; the dots run on each consumer's branch, in its colour, as in the wide
-    // drawing where each consumer has its own link from the home.
-    const branchY = (row) => consY + row * nextRow - 20;
-    const rowPower = (row) => cons.slice(row * 2).reduce((sum, c) => sum + Math.max(0, c.kw || 0), 0);
-    const trunk = (path, kw) => `<path d="${path}" fill="none" stroke="var(--divider-color)" stroke-width="${kw < 0.02 ? 6 : Math.max(2, Math.min(8, 2 + kw * 1.4)) + 3}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-    paths += trunk(`M${cx} ${bottom(home)} L${cx} ${branchY(0)}`, rowPower(0));
-    if (cons.length > 2) paths += trunk(`M${cx} ${branchY(0)} L${cx} ${branchY(1)}`, rowPower(1));
+    paths += link(`M${cx} ${bottom(home)} L${cx} ${consY}`, load, EH_GREEN);
     cons.forEach((c, i) => {
       const row = Math.floor(i / 2);
       const single = i % 2 === 0 && i === cons.length - 1;
       const r = { ...consSize, x: single ? (width - consSize.w) / 2 : i % 2 ? width - consSize.w : 0, y: consY + row * nextRow };
-      const endX = r.x + r.w / 2;
-      paths += link(`M${cx} ${branchY(row)} C${cx} ${r.y - 7} ${endX} ${r.y - 17} ${endX} ${r.y}`, c.kw || 0, c.color);
       cards += card(r, c.icon, c.color, c.name, p._kw(c.kw || 0), line(ehConsumerDay(p, c)));
     });
     // Without a link, which would cross the cards: each names the consumer it is part of.

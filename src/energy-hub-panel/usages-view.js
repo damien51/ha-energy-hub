@@ -55,7 +55,7 @@ const ehLane = (label, colour, spans, start) => {
 };
 const EH_LANE_HOURS = '<div class="lane hours"><span></span><div><b>0</b><b>6</b><b>12</b><b>18</b><b>24</b></div></div>';
 
-const ehToday = (p, u, nav) => {
+const ehToday = (p, u) => {
   const start = ehMidnight(p);
   const end = p._dayAt(24);
   const events = u.events.filter(e=>e.end>start && e.start<end);
@@ -80,7 +80,7 @@ const ehToday = (p, u, nav) => {
     }).join('');
     return `<div class="lane"><span title="${ehEsc(name)}">${ehEsc(name)}</span><div>${bars}</div></div>`;
   }).join('');
-  return `<section class="box us-hero">${nav}${ehFeature(p,'usages',p._t('periods.today'),found,date)}${rows?rows+EH_LANE_HOURS:''}</section>`;
+  return `<section class="box us-hero">${ehFeature(p,'usages',p._t('periods.today'),found,date)}${rows?rows+EH_LANE_HOURS:''}</section>`;
 };
 
 const ehUseName = (p, e) => (e.name && e.kind !== 'meal' ? e.name : p._t(`us.kind.${e.kind}`));
@@ -191,7 +191,7 @@ export const ehUsages = (p) => {
   const asked = [...u.pending.map((e) => ehPending(p, e)), ...u.loads.filter((x) => !x.name).slice(0, 2).map((x) => ehToName(p, x))];
   const nav = ehUsesNav(p, u);
   if (nav && p._usesView === 'machines') return `${nav}${ehMachines(p, u)}`;
-  return `<div class="us-layout"><div class="ui-side">${ehToday(p,u,nav)}${asked.join('')}${ehJournal(p,u)}</div>
+  return `${nav}<div class="us-layout"><div class="ui-side">${ehToday(p,u)}${asked.join('')}${ehJournal(p,u)}</div>
     <div class="ui-side">${ehMonthUses(p,u)}${ehExplained(p,u)}${ehLoads(p,u)}${ehSwitchBox(p,u)}</div></div>`;
 };
 
@@ -326,13 +326,24 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
       ${active ? `<path class="ui-pulse" d="${path}" stroke="${paint}" stroke-width="4" vector-effect="non-scaling-stroke" style="animation-direction:${kw < 0 ? 'reverse' : 'normal'};animation-duration:${Math.max(.7, 2.4 - Math.abs(kw) * .3)}s"/>` : ''}</g>`;
   };
   const gridState = grid < -.02 ? 'exporting' : grid > .02 ? 'importing' : 'idle';
-  // Keep small live loads, but skip idle devices whose daily value rounds to zero.
-  const active = cons.filter(c => c.kw > 0 || c.kwh >= .05).map(main => {
+  // Freeze positions after first appearance. A standby reading must not remove a row.
+  const day = p._data.generated?.slice(0, 10);
+  if (!p._loadOrder || p._loadDay !== day) {
+    p._loadDay = day;
+    p._loadOrder = new Set();
+    p._showAllLoads = false;
+  }
+  const current = new Map(cons.map(c => [c.key, c]));
+  const running = c => c.kw >= .02;
+  for (const c of cons.filter(c => running(c) || c.kwh >= .05).sort((a,b) => (b.kwh || 0) - (a.kwh || 0))) p._loadOrder.add(c.key);
+  const list = [...p._loadOrder].map(key => current.get(key)).filter(Boolean);
+  const toggle = list.length > 8 ? `<button type="button" class="ui-mode" data-loads-toggle aria-expanded="${!!p._showAllLoads}">${ehEsc(p._t(p._showAllLoads ? 'ui.compact' : 'all'))} (${list.length})</button>` : '';
+  const active = list.slice(0, p._showAllLoads ? list.length : 8).map(main => {
     const [colour, icon] = ehOverviewBadge(main);
     const today = p._kwh(main.kwh);
     const tag = canOpen ? 'button' : 'div';
     const power = Number.isFinite(main.kw) ? `${main.power ? '' : '≈ '}${p._w(main.kw * 1000)}` : '—';
-    return `<${tag} class="ui-load ov-active${main.kw > 0 ? ' is-running' : ''}"${canOpen ? ' data-tab="consumption"' : ''}>
+    return `<${tag} data-key="${ehEsc(main.key)}" class="ui-load ov-active${running(main) ? ' is-running' : ''}"${canOpen ? ' data-tab="consumption"' : ''}>
       <span class="pa" style="${ehTint(colour)}">${ehIcon(icon, 17)}</span><b title="${ehEsc(main.name)}">${ehEsc(main.name)}</b>
       <span class="ov-values"><strong>${ehMeasure(power)}</strong><span class="hint" title="${ehEsc(p._t('today'))}">${ehEsc(today)}</span></span></${tag}>`;
   }).join('');
@@ -340,16 +351,16 @@ export function ehCompactFlow(p, { L, fleet, pvHome, pvBattery, homeBattery, gri
   const batteryInk = L.battery_kw < -.05 ? EH_BLUE : EH_TEAL;
   return `<div class="ui-flow">
     <svg viewBox="0 0 360 224" preserveAspectRatio="none" fill="none" stroke-linecap="round" aria-hidden="true">
-      ${wire('M180 48 V134', pvHome, EH_AMBER)}
+      ${p._data.home ? '' : wire('M180 48 V134', pvHome, EH_AMBER)}
       ${fleet && pvBattery > 0 ? wire('M156 35 Q47 35 47 120', pvBattery, EH_TEAL) : ''}
       ${fleet ? wire('M175 130 H46', homeBattery, homeBattery < 0 ? EH_BLUE : EH_TEAL) : ''}
       ${wire('M316 130 H184', grid, EH_BLUE)}
     </svg>
-    ${node('ui-pv','white-balance-sunny',EH_AMBER,p._t('solar'),p._kw(L.pv_kw),produced == null ? '' : `${p._kwh(produced)} ${p._t('today')}`)}
+    ${p._data.home ? '' : node('ui-pv','white-balance-sunny',EH_AMBER,p._t('solar'),p._kw(L.pv_kw),produced == null ? '' : `${p._kwh(produced)} ${p._t('today')}`)}
     ${fleet ? node('ui-storage','battery-70',batteryInk,battName,fleet.soc == null ? '–' : p._pct(fleet.soc / 100),full || battState,socBar) : ''}
     <div class="ui-house">${ehIllustration(p, 'overview')}<div>${ehEsc(p._t('home'))}</div><strong>${ehMeasure(p._kw(L.load_kw))}</strong></div>
     ${node('ui-grid','transmission-tower',EH_BLUE,p._t('grid'),p._kw(L.grid_kw),L.grid_kw == null ? '' : p._t(gridState))}
-    </div>${active ? `<div class="ov-loads"><div>${active}</div></div>` : ''}`;
+    </div>${active ? `<svg class="ov-feed" viewBox="0 0 12 26" fill="none" aria-hidden="true">${wire('M6 0 V26', L.load_kw || 0, EH_TEAL)}</svg><div class="ov-loads"><div>${active}</div>${toggle}</div>` : ''}`;
 }
 
 export function ehDeviceList(p) {

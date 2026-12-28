@@ -10,7 +10,11 @@ subtitle: What each tab tells you, and what to look at first
 
 ## The banner
 
+Use **−** in Overview for the compact flow, with or without solar. A single line shows the total home load. The first eight devices are shown; **All** expands the list. Devices appear at 20 W or 0.05 kWh today and keep their positions until midnight while the panel stays open. Green means at least 20 W. For a single SolarFlow with both inputs available, the diagram estimates grid charging from net imports capped by the AC contribution. This does not change metering.
+
 The illustrated banner at the top follows the moment: the sun on its arc, grey clouds when the sky is overcast, your battery and its level, the dots on the wire towards the grid when you sell or towards the home when you buy, a red mark on the roof for an alert. It also follows the tab: a solar field for Production, as many batteries as you have, each at its level, for Batteries, the shaded or dirty panel for Losses when that was detected, panels whose coins pile up for Finances, a jar per energy for **Budget** (the fuller, the more it cost this month), the electrical panel and the tools for **Settings**. **Heating** shows the day's temperature, what heats your home and the tank at its level; **Planner**, a 24-hour clock in the colours of the prices and the machine that waits for its hour; **Uses**, a shower, a cooker and a washing machine: the last two light up while a machine on a metering plug cooks or washes. The chip beside the title sums up the moment: what you produce, the battery charge at night, or the number of alerts; the bell carries their count. During the day, the line under the title gives the self-consumption; at night, the home's power and the battery autonomy. When you scroll, the banner folds into a compact bar with the tabs as round icons.
+
+Under the banner are the tabs. **Finances**, **Budget**, **Uses** and **Settings** have several views: the row of pills at the top of the page, always in the same place, opens them.
 
 ## Overview
 

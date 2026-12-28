@@ -620,23 +620,21 @@ test('the solar surplus charges the battery straight from the solar node (#76)',
 
 test('SolarFlow AC input can be rooftop solar, and direct DC can charge during imports', () => {
   const p = panel();
-  p._data.batteries.items = [{ platform: 'zendure_ha' }];
-  p._data.sources = [{ platform: 'zendure_ha', entities: ['sensor.demo_solar_input_power'] }];
-  const watts = state => ({ state, attributes: { unit_of_measurement: 'W' } });
-  p._hass.states = { 'sensor.demo_solar_input_power': watts('320'), 'sensor.demo_grid_input_power': watts('400') };
+  const battery = { dc_input_kw: .32, ac_input_kw: .4 };
+  p._data.batteries.items = [battery];
   const homeCharge = () => p._flow(true).includes('class="ui-pulse" d="M175 130 H46"');
   p._data.live = { pv_kw: 1.5, load_kw: .86, battery_kw: .72, grid_kw: 0 };
   assert.equal(homeCharge(), false);
   p._data.live.grid_kw = .08;
   assert.equal(homeCharge(), true);
   p._data.live = { pv_kw: .32, load_kw: .6, battery_kw: .32, grid_kw: .6 };
-  p._hass.states['sensor.demo_grid_input_power'] = watts('0');
+  battery.ac_input_kw = 0;
   assert.equal(homeCharge(), false);
-  p._hass.states['sensor.demo_grid_input_power'] = watts('unavailable');
+  battery.ac_input_kw = null;
   assert.equal(homeCharge(), true);
 });
 
-test('compact flow shows all active and used loads, including small loads, without counting children twice', () => {
+test('compact flow shows all active and used loads, with stable positions, without counting children twice', () => {
   const p = panel();
   p._data.consumers = [0, 1, 2, 3, 4, 5].map(i => ({ ...snapshot.consumers[0], key: `c${i}`, name: `Load ${i}`, kw: 0, kwh: i }));
   p._data.consumers[0].kwh = .02;
@@ -644,9 +642,15 @@ test('compact flow shows all active and used loads, including small loads, witho
   p._data.sub_consumers = [{ ...p._data.consumers[1], key: 'plug', parent: 'c1', name: 'Child' }];
   const html = p._flow(true);
   assert.equal(html.match(/class="ui-load ov-active/g)?.length, 5);
-  assert.ok(html.indexOf('Load 1') < html.indexOf('Load 5'));
-  assert.doesNotMatch(html, /Load 0|Child|data-tab="consumption"/);
+  assert.ok(html.indexOf('Load 1') > html.indexOf('Load 5'));
+  assert.doesNotMatch(html, /is-running/);
+  p._data.consumers[0].kw = .02;
   assert.match(p._flow(true, true), /is-running" data-tab="consumption"/);
+  p._data.consumers[0].kw = 0;
+  assert.match(p._flow(true), /Load 0/);
+  p._data.generated = '2030-01-02T00:00:00Z';
+  assert.doesNotMatch(p._flow(true), /Load 0/);
+  assert.doesNotMatch(html, /Load 0|Child|data-tab="consumption"/);
 });
 
 test('the today curve keeps zeros, bridges one missing bucket and leaves longer gaps open (#81)', () => {
@@ -948,7 +952,7 @@ test('today chart: the axis is scaled on the plotted hours only (#81)', () => {
   assert.equal(p._curve(), base);
 });
 
-test('portrait flow: round dots at any width, consumer links in their own colour (#81)', () => {
+test('portrait flow: round dots at any width, a single animated consumer link (#81)', () => {
   const p = panel('en');
   const portrait = p._flow().slice(p._flow().indexOf('<section class="flow-portrait"'));
   // Drawn at 360 px: x and y radii equal
@@ -967,11 +971,9 @@ test('portrait flow: round dots at any width, consumer links in their own colour
   p._fitPortrait();
   assert.deepEqual(set, [['rx', '2.25']]);
   assert.equal(p._portraitWidth, 480);
-  // The trunk under the home carries no dots of its own: every consumer's dots are in its colour
   const portraitHtml = wide.slice(wide.indexOf('<section class="flow-portrait"'));
-  const trunk = portraitHtml.match(/<path d="M180 232 L180 407"[^>]*\/>(<ellipse)?/);
-  assert.ok(trunk && !trunk[1], 'a plain track');
-  for (const c of p._consumers().filter((c) => c.kw > 0.02)) assert.match(portraitHtml, new RegExp(`<ellipse class="fp-dot"[^>]*fill="${c.color}"`));
+  assert.match(portraitHtml, /<path d="M180 232 L180 427"[^>]*\/><ellipse/);
+
 });
 
 test('copy to the clipboard: the Clipboard API, else a hidden textarea over plain HTTP, never a false success', async () => {
