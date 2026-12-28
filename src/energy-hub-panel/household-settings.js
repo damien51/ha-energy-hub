@@ -24,7 +24,7 @@ const ehTyped = (p, key) => {
   const text = String(ehHomeField(p, key)).trim().replace(/\s/g, '').replace(',', '.');
   if (!text) return null;
   const v = Number(text);
-  if (!(v >= 0)) throw new Error(p._t('hs.not_number', { v: ehHomeField(p, key) }));
+  if (!Number.isFinite(v) || v < 0) throw new Error(p._t('hs.not_number', { v: ehHomeField(p, key) }));
   return v;
 };
 

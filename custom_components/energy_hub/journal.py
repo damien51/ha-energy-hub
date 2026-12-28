@@ -16,6 +16,8 @@ from .analytics.programmes import assign as assign_programme
 from .analytics.usages import SMALL_DRAW_LITRES, STEAMY, SURE, USUAL, Cycle, Draw, Learned, classify
 
 DAY = 86400
+MAX_EVENTS = 10_000
+MAX_COUNT_DAYS = 800
 # Two uses of the hob or the oven closer than this are the same meal.
 SAME_MEAL_SECONDS = 2700
 # A run seen now and then without ever becoming an appliance is forgotten.
@@ -97,6 +99,8 @@ class Journal:
         event = {"id": self._id(), "kind": kind, "start": round(start), "end": round(end)}
         event |= {k: v for k, v in values.items() if v is not None}
         self.events.append(event)
+        if len(self.events) > MAX_EVENTS:
+            del self.events[:-MAX_EVENTS]
         return event
 
     def add_cycle(
@@ -159,6 +163,9 @@ class Journal:
             row[0] += 1
             row[1] = round(row[1] + draw.litres, 1)
             row[2] = round(row[2] + (eur or 0.0), 4)
+            if len(self.counts) > MAX_COUNT_DAYS:
+                for old_day in sorted(self.counts)[:-MAX_COUNT_DAYS]:
+                    del self.counts[old_day]
             return
         self.add(
             kind,

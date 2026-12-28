@@ -91,9 +91,10 @@ def _number(state: State | None) -> float | None:
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, ""):
         return None
     try:
-        return float(state.state)
+        value = float(state.state)
     except ValueError:
         return None
+    return value if math.isfinite(value) else None
 
 
 def _finite(value: Any) -> float | None:
@@ -245,6 +246,7 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.sharing = SurplusSharing(hass, self)
         self.tracker = UsageTracker(hass, self, cfg.demo or bool(entry.options.get(CONF_USAGES)))
         self._rebuild_lock = asyncio.Lock()
+        self._simulate_lock = asyncio.Lock()
         # When the statistics of the meters were last read, and the days before the history's with what they answer to.
         self._meters_read_at: datetime | None = None
         self._older_days: tuple[tuple[Any, ...], recorder_history.OlderDays] | None = None
@@ -585,7 +587,11 @@ class EnergyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 st = get(b.cells[0])
                 raw = st.attributes.get(b.cells_attribute) if st else None
                 if isinstance(raw, list | tuple):
-                    cells = [float(v) for v in raw if isinstance(v, int | float)]
+                    cells = [
+                        v / 1000 if v > 100 else float(v)
+                        for v in raw
+                        if isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
+                    ]
             else:
                 cells = [v for v in (_number(get(e)) for e in b.cells) if v is not None]
                 cells = [v / 1000 if v > 100 else v for v in cells]

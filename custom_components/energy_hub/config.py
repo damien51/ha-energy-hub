@@ -69,6 +69,7 @@ energy_hub:
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import pairwise
@@ -144,8 +145,28 @@ KWH_PER_M3 = 11.2
 KINDS = ("base", "hphc", "tempo", "ejp", "weekend", "weekend_hphc", "flex")
 OFFPEAK_RE = r"^\s*\d{1,2}:\d{2}-\d{1,2}:\d{2}(\s*,\s*\d{1,2}:\d{2}-\d{1,2}:\d{2})*\s*$"
 
-POSITIVE = vol.All(vol.Coerce(float), vol.Range(min=0))
-ABOVE_ZERO = vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False))
+def _finite(minimum: float | None = None, maximum: float | None = 1e9, *, min_included: bool = True) -> Any:
+    def _check(value: float) -> float:
+        if not math.isfinite(value):
+            raise vol.Invalid("value must be finite")
+        return value
+
+    validators: list[Any] = [vol.Coerce(float), _check]
+    if minimum is not None or maximum is not None:
+        validators.append(vol.Range(min=minimum, max=maximum, min_included=min_included))
+    return vol.All(*validators)
+
+
+def _notify_target(value: Any) -> str:
+    text = cv.string(value)
+    if text.startswith("notify.") or text == "persistent_notification.create":
+        return text
+    raise vol.Invalid("notify target must be a notify.* entity or action, or persistent_notification.create")
+
+
+SHORT_TEXT = vol.All(cv.string, vol.Length(max=120))
+POSITIVE = _finite(0)
+ABOVE_ZERO = _finite(0, min_included=False)
 
 
 def _has_price(value: dict[str, Any]) -> dict[str, Any]:
@@ -165,7 +186,9 @@ WATER_SCHEMA = {
     # A year.
     vol.Optional("subscription"): POSITIVE,
     # Price of the first units of the year, `price` above the last one.
-    vol.Optional("tiers"): vol.All([{vol.Required("up_to"): ABOVE_ZERO, vol.Required("price"): POSITIVE}], _ascending),
+    vol.Optional("tiers"): vol.All(
+        [{vol.Required("up_to"): ABOVE_ZERO, vol.Required("price"): POSITIVE}], vol.Length(max=20), _ascending
+    ),
 }
 GAS_SCHEMA = {
     **WATER_SCHEMA,
@@ -182,8 +205,8 @@ def _meter_price(schema: dict[Any, Any]) -> vol.Any:
 
 BUDGETS = ("electricity", "water", "gas", "tank", "total")
 BUDGET_SCHEMA = vol.Any(
-    vol.All(vol.Coerce(float), vol.Range(min=1), lambda amount: {"electricity": amount}),
-    {vol.Optional(kind): vol.All(vol.Coerce(float), vol.Range(min=1)) for kind in BUDGETS},
+    vol.All(_finite(1), lambda amount: {"electricity": amount}),
+    {vol.Optional(kind): _finite(1) for kind in BUDGETS},
 )
 # Every month has the 28th.
 BILLING_START_DAY = vol.All(vol.Coerce(int), vol.Range(min=1, max=28))
@@ -191,17 +214,17 @@ BILLING_START_DAY = vol.All(vol.Coerce(int), vol.Range(min=1, max=28))
 HOUSEHOLD_SCHEMA = {
     vol.Optional("water"): vol.Any(None, vol.All(WATER_SCHEMA, _has_price)),
     vol.Optional("gas"): vol.Any(None, vol.All(GAS_SCHEMA, _has_price)),
-    vol.Optional("budget"): {vol.Optional(kind): vol.All(vol.Coerce(float), vol.Range(min=1)) for kind in BUDGETS},
+    vol.Optional("budget"): {vol.Optional(kind): _finite(1) for kind in BUDGETS},
     vol.Optional("occupants"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1, max=30))),
     vol.Optional(CONF_BILLING_START_DAY): vol.Any(None, BILLING_START_DAY),
 }
 
 OFFER_SCHEMA = vol.Schema(
     {
-        vol.Optional("name"): cv.string,
+        vol.Optional("name"): SHORT_TEXT,
         vol.Optional("kind"): vol.In(KINDS),
-        vol.Optional("subscription"): vol.Coerce(float),
-        vol.Optional("prices", default={}): {cv.string: vol.Coerce(float)},
+        vol.Optional("subscription"): _finite(0),
+        vol.Optional("prices", default=dict): {SHORT_TEXT: _finite(0)},
     }
 )
 
@@ -210,6 +233,8 @@ def _peak_power(minimum: float) -> Any:
     """A peak power in kWp. A value above 1000 is a power typed in Wp (5955 for 5.955 kWp, #51): read in kWp."""
 
     def _from_watts(value: float) -> float:
+        if not math.isfinite(value):
+            raise vol.Invalid("value must be finite")
         return value / 1000 if value > 1000 else value
 
     return vol.All(vol.Coerce(float), _from_watts, vol.Range(min=minimum, max=1000))
@@ -296,7 +321,7 @@ def _power_or_voltage_current(value: dict[str, Any]) -> dict[str, Any]:
 
 # A panel (micro-inverter input) or a string / MPPT input declared by hand: power, or voltage × current.
 UNIT_FIELDS: dict[Any, Any] = {
-    vol.Required("name"): cv.string,
+    vol.Required("name"): SHORT_TEXT,
     # Null: the panel echoes a unit whose power (or voltage/current pair) it never had, so saving the rows as shown
     # must not fail on a field the user did not fill. The validator comes before None so a wrong value keeps its own
     # reason (shown next to the Save button, #51) instead of voluptuous' generic "not a valid value".
@@ -311,7 +336,7 @@ UNIT_FIELDS: dict[Any, Any] = {
     # top of a pv_power meter that does not read it. False: left out of the total. Null: same as absent, so a client
     # can send back a unit it did not touch.
     vol.Optional(CONF_COUNT_IN_TOTAL): vol.Any(cv.boolean, None),
-    vol.Optional("system"): vol.Any(cv.string, None),
+    vol.Optional("system"): vol.Any(SHORT_TEXT, None),
 }
 ROOF_FIELDS = {
     vol.Optional("panels"): vol.All(cv.positive_int, vol.Range(min=1, max=48)),
@@ -336,8 +361,8 @@ DECLARED_UNIT_SCHEMA = vol.Schema(
 
 # Cost fields shared by the installation and its per-system costs.
 COST_FIELDS: dict[Any, Any] = {
-    vol.Optional("cost"): vol.Coerce(float),
-    vol.Optional("subsidy", default=0): vol.Coerce(float),
+    vol.Optional("cost"): _finite(0),
+    vol.Optional("subsidy", default=0): _finite(0),
     vol.Optional("commissioned"): cv.date,
 }
 
@@ -349,9 +374,9 @@ INSTALLATION_ITEMS: dict[str, Any] = {
     CONF_PANELS: DECLARED_UNIT_SCHEMA,
 }
 INSTALLATION_SCHEMA: dict[Any, Any] = {
-    **{vol.Optional(key): [schema] for key, schema in INSTALLATION_ITEMS.items()},
+    **{vol.Optional(key): vol.All([schema], vol.Length(max=200)) for key, schema in INSTALLATION_ITEMS.items()},
     # Entities of detected strings / panels removed from the Settings tab: left out of the detection from then on.
-    vol.Optional(CONF_IGNORE): [cv.entity_id],
+    vol.Optional(CONF_IGNORE): vol.All([cv.entity_id], vol.Length(max=500)),
 }
 
 # Usual net heat of a unit of each fuel, kWh: a litre of heating oil, a kilogram of pellets or propane.
@@ -384,22 +409,24 @@ YAML_SCHEMA = vol.Schema(
         vol.Optional(CONF_BUDGET): BUDGET_SCHEMA,
         vol.Optional(CONF_OCCUPANTS): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
         vol.Optional(CONF_BILLING_START_DAY): BILLING_START_DAY,
-        vol.Optional(CONF_PLANES, default=[]): [PLANE_SCHEMA],
-        vol.Optional(CONF_INVERTER_MAX_KW): vol.All(vol.Coerce(float), vol.Range(min=0.1)),
-        vol.Optional(CONF_EXPORT_LIMIT_KW): vol.All(vol.Coerce(float), vol.Range(min=0)),
-        vol.Optional(CONF_ENTITIES, default={}): {vol.In(ROLES): vol.Any(cv.entity_id, [cv.entity_id])},
-        vol.Optional(CONF_BATTERIES, default={}): {cv.slug: BATTERY_SCHEMA},
-        vol.Optional(CONF_IGNORE, default=[]): [cv.entity_id],
-        vol.Optional(CONF_SURPLUS, default=[]): [SURPLUS_SCHEMA],
-        vol.Optional(CONF_CONSUMERS, default={}): {cv.slug: CONSUMER_SCHEMA},
-        vol.Optional(CONF_FORECAST, default=[]): [cv.entity_id],
-        vol.Optional(CONF_PANELS, default=[]): [PANEL_SCHEMA],
-        vol.Optional(CONF_STRINGS, default=[]): [UNIT_SCHEMA],
-        vol.Optional(CONF_TARIFF, default={}): vol.Schema(
+        vol.Optional(CONF_PLANES, default=list): vol.All([PLANE_SCHEMA], vol.Length(max=200)),
+        vol.Optional(CONF_INVERTER_MAX_KW): _finite(0.1, 10000),
+        vol.Optional(CONF_EXPORT_LIMIT_KW): _finite(0, 10000),
+        vol.Optional(CONF_ENTITIES, default=dict): {
+            vol.In(ROLES): vol.Any(cv.entity_id, vol.All([cv.entity_id], vol.Length(max=50)))
+        },
+        vol.Optional(CONF_BATTERIES, default=dict): {cv.slug: BATTERY_SCHEMA},
+        vol.Optional(CONF_IGNORE, default=list): vol.All([cv.entity_id], vol.Length(max=500)),
+        vol.Optional(CONF_SURPLUS, default=list): vol.All([SURPLUS_SCHEMA], vol.Length(max=50)),
+        vol.Optional(CONF_CONSUMERS, default=dict): {cv.slug: CONSUMER_SCHEMA},
+        vol.Optional(CONF_FORECAST, default=list): vol.All([cv.entity_id], vol.Length(max=50)),
+        vol.Optional(CONF_PANELS, default=list): vol.All([PANEL_SCHEMA], vol.Length(max=200)),
+        vol.Optional(CONF_STRINGS, default=list): vol.All([UNIT_SCHEMA], vol.Length(max=200)),
+        vol.Optional(CONF_TARIFF, default=dict): vol.Schema(
             {
-                vol.Optional("import"): vol.Coerce(float),
-                vol.Optional("export", default=0.04): vol.Coerce(float),
-                vol.Optional("currency", default="EUR"): cv.string,
+                vol.Optional("import"): _finite(0),
+                vol.Optional("export", default=0.04): _finite(0),
+                vol.Optional("currency", default="EUR"): SHORT_TEXT,
                 vol.Optional("contract"): vol.In(CONTRACTS),
                 vol.Optional("kva"): vol.All(vol.Coerce(int), vol.Range(min=3, max=36)),
                 vol.Optional("offpeak"): vol.Match(OFFPEAK_RE),
@@ -409,19 +436,19 @@ YAML_SCHEMA = vol.Schema(
                 # Price of a unit of the water and gas meters (m³, kWh…), for their cost in the Meters tab.
                 vol.Optional("water"): _meter_price(WATER_SCHEMA),
                 vol.Optional("gas"): _meter_price(GAS_SCHEMA),
-                vol.Optional("offers", default={}): {cv.slug: OFFER_SCHEMA},
+                vol.Optional("offers", default=dict): {cv.slug: OFFER_SCHEMA},
             }
         ),
-        vol.Optional(CONF_INSTALLATION, default={}): vol.Schema(
+        vol.Optional(CONF_INSTALLATION, default=dict): vol.Schema(
             {
                 **COST_FIELDS,
-                vol.Optional("inverter_replacement_cost", default=1400): vol.Coerce(float),
-                vol.Optional("inverter_lifetime_years", default=12): vol.Coerce(float),
+                vol.Optional("inverter_replacement_cost", default=1400): _finite(0),
+                vol.Optional("inverter_lifetime_years", default=12): _finite(0.1, 100),
                 # Cost of each system (keyed by its name, e.g. the source integration's), added to the payback.
-                vol.Optional("systems", default={}): {cv.string: vol.Schema(COST_FIELDS)},
+                vol.Optional("systems", default=dict): {SHORT_TEXT: vol.Schema(COST_FIELDS)},
             }
         ),
-        vol.Optional(CONF_NOTIFY): cv.string,
+        vol.Optional(CONF_NOTIFY): _notify_target,
         vol.Optional(CONF_WEATHER): cv.entity_id,
         vol.Optional(CONF_TANK): TANK_SCHEMA,
         vol.Optional(CONF_MUTE_ALERTS): [vol.In(ALERT_KINDS)],

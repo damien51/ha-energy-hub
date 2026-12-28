@@ -270,7 +270,12 @@ class UsageTracker:
         gone = (STATE_UNAVAILABLE, STATE_UNKNOWN)
         if old is None or new is None or old.state == new.state or old.state in gone or new.state in gone:
             return
-        self._changes.setdefault(entity_id, deque(maxlen=CHANGES_KEPT)).append(new.last_changed.timestamp())
+        now_t = new.last_changed.timestamp()
+        self._changes.setdefault(entity_id, deque(maxlen=CHANGES_KEPT)).append(now_t)
+        if len(self._changes) > 500:
+            cutoff = now_t - 86400
+            for key in [k for k, vals in self._changes.items() if not vals or vals[-1] < cutoff]:
+                del self._changes[key]
 
     @callback
     def _changed(self, event: Event[EventStateChangedData]) -> None:

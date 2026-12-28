@@ -117,7 +117,11 @@ def run(
             "after": _r(after.eur),
             "saving": _r(before.eur - after.eur),
             "production": _r(after.production),
-            "used": _r(min((after.production - after.sold + same.sold) / after.production, 1.0), 3) if kwp else None,
+            "used": (
+                _r(min((after.production - after.sold + same.sold) / after.production, 1.0), 3)
+                if kwp and after.production > 0
+                else None
+            ),
             "autonomy": _r(covered, 3),
             "gains": [
                 {"kind": "direct", "kwh": _r(after.direct), "eur": _r(after.direct_eur)},
@@ -150,22 +154,27 @@ async def ws_simulate(hass: HomeAssistant, connection: websocket_api.ActiveConne
         return
     coordinator = entry.runtime_data
     _check_read(connection, coordinator)
-    result = await hass.async_add_executor_job(
-        partial(
-            run,
-            coordinator.history,
-            coordinator.cfg,
-            coordinator.installation,
-            dt_util.now(),
-            hass.config.latitude,
-            hass.config.longitude,
-            kwp=msg["kwp"],
-            battery_kwh=msg["battery_kwh"],
-            offer_key=msg.get("offer"),
-            tilt=msg["tilt"],
-            azimuth=msg["azimuth"],
+    lock = coordinator._simulate_lock
+    if lock.locked():
+        connection.send_error(msg["id"], "in_progress", "A simulation is already running")
+        return
+    async with lock:
+        result = await hass.async_add_executor_job(
+            partial(
+                run,
+                coordinator.history,
+                coordinator.cfg,
+                coordinator.installation,
+                dt_util.now(),
+                hass.config.latitude,
+                hass.config.longitude,
+                kwp=msg["kwp"],
+                battery_kwh=msg["battery_kwh"],
+                offer_key=msg.get("offer"),
+                tilt=msg["tilt"],
+                azimuth=msg["azimuth"],
+            )
         )
-    )
     connection.send_result(msg["id"], result)
 
 

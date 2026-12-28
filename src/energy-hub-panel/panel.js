@@ -201,7 +201,7 @@ export class EnergyHubPanel extends HTMLElement {
     const get = (dict) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), dict);
     let s = get(EH_I18N[this._lang]) ?? get(EH_I18N.en) ?? fallback ?? path;
     if (typeof s !== 'string') return s;
-    for (const [k, v] of Object.entries(params)) s = s.replaceAll(`{${k}}`, v);
+    for (const [k, v] of Object.entries(params)) s = s.replaceAll(`{${k}}`, () => String(v));
     return s;
   }
 
@@ -353,7 +353,7 @@ export class EnergyHubPanel extends HTMLElement {
       if (a.kind === 'soiling') p.pct = this._pct(a.loss, 1);
       const color = a.severity === 'error' ? EH_RED : a.severity === 'info' ? EH_BLUE : EH_AMBER;
       const icon = { clipping: 'alert-outline', string_lagging: 'solar-panel', shading: 'weather-cloudy-alert', soiling: 'water-off', cell_drift: 'scale-balance', battery_exchange: 'arrow-left-right', stale: 'power-plug-off-outline', leak: 'water-outline', unusual_water: 'water-outline', suspected_leak: 'water-outline', high_use: 'water-outline', away_use: 'water-outline', late_reading: 'water-outline', unusual_gas: 'fire', heating_drift: 'fire', budget: 'piggy-bank-outline', standby: 'power-plug-off-outline', scarce_day: 'flash-outline', power: 'flash-outline', refill: 'toilet', long_flow: 'water-outline', laundry: 'washing-machine', tank: 'propane-tank-outline', appliance_drift: 'trending-up' }[a.kind];
-      const fill = (s) => Object.entries(p).reduce((acc, [k, v]) => acc.replaceAll(`{${k}}`, v), s);
+      const fill = (s) => Object.entries(p).reduce((acc, [k, v]) => acc.replaceAll(`{${k}}`, () => String(v)), s);
       return `<button class="alert" ${ehAlertsTab(this._data) === 'settings' ? 'data-tab="settings" data-alerts' : 'data-tab="losses"'}><div class="pa" style="${ehTint(color)}">${ehIcon(icon, 18)}</div><div class="tt"><div class="a1">${ehEsc(fill(tpl[0]) + (a.energy ? ` · ${a.name || this._t(`hv.meter.${a.energy}`)}` : ''))}</div><div class="a2" style="color:${ehInk(color)}">${ehEsc(fill(tpl[1]))}</div></div>${ehIcon('chevron-right', 18)}</button>`;
     });
     return `<div class="grid-auto">${tiles.join('')}</div>`;
@@ -933,7 +933,7 @@ export class EnergyHubPanel extends HTMLElement {
       const x = 10 + i * 24 + Math.max(0, 12 - months.length) * 12;
       const h = (m.kwh / mmax) * 90;
       const he = ((m.expected || 0) / mmax) * 90;
-      mSvg += `<rect x="${x}" y="${100 - h}" width="16" height="${h}" rx="3" fill="#FAC775" stroke="${EH_AMBER}" stroke-width=".5"><title>${m.m} · ${this._kwh(m.kwh)}</title></rect>`;
+      mSvg += `<rect x="${x}" y="${100 - h}" width="16" height="${h}" rx="3" fill="#FAC775" stroke="${EH_AMBER}" stroke-width=".5"><title>${ehEsc(m.m)} · ${this._kwh(m.kwh)}</title></rect>`;
       if (he) mSvg += `<line x1="${x - 2}" x2="${x + 18}" y1="${100 - he}" y2="${100 - he}" stroke="var(--secondary-text-color)" stroke-width="1.5"/>`;
       mSvg += `<text class="svgt" x="${x + 8}" y="114" text-anchor="middle">${new Date(`${m.m}-01`).toLocaleString(this._hass?.locale?.language || 'en', { month: 'narrow' })}</text>`;
     });
@@ -1293,8 +1293,8 @@ export class EnergyHubPanel extends HTMLElement {
     const legendBits = metric === 'deviation' ? `<span class="chip"><span class="sw" style="background:rgba(239,159,39,.8)"></span>${ehEsc(this._t('low'))}</span><span class="chip"><span class="sw" style="background:rgba(136,135,128,.25)"></span>± 4 mV</span><span class="chip"><span class="sw" style="background:rgba(55,138,221,.8)"></span>${ehEsc(this._t('high'))}</span>` : '';
     const legend = `<div class="legend">${legendBits}${c.balancing?.length ? `<span class="chip"><span class="baldot static"></span>${ehEsc(this._t('balancing'))}</span>` : ''}${c.drifting?.length ? `<span class="chip"><span class="sw" style="outline:2px solid ${EH_RED};background:none"></span>${ehEsc(this._t('drifting'))}</span>` : ''}</div>`;
     const tiles = `<div class="grid4">
-      ${this._tile('flash-outline', EH_TEAL, this._t('max'), `${this._num(s.max_v, 3)} V`, this._cellName(c, s.max_index, b))}
-      ${this._tile('flash-outline', EH_AMBER, this._t('min'), `${this._num(s.min_v, 3)} V`, this._cellName(c, s.min_index, b), EH_AMBER)}
+      ${this._tile('flash-outline', EH_TEAL, this._t('max'), `${this._num(s.max_v, 3)} V`, ehEsc(this._cellName(c, s.max_index, b)))}
+      ${this._tile('flash-outline', EH_AMBER, this._t('min'), `${this._num(s.min_v, 3)} V`, ehEsc(this._cellName(c, s.min_index, b)), EH_AMBER)}
       ${this._tile('scale-balance', EH_AMBER, this._t('spread'), `${this._num(s.spread_mv, 0)} mV`, this._t('of_threshold', { t: `${c.threshold_mv} mV` }), EH_AMBER)}
       ${this._tile('sync', EH_VIOLET, this._t('balancing'), c.balancing?.length ? this._t('n_cells', { n: c.balancing.length }) : this._t('none'), '')}
     </div>`;
@@ -1403,7 +1403,7 @@ export class EnergyHubPanel extends HTMLElement {
     hm.forEach((r, di) => {
       r.h.forEach((v, k) => {
         const op = v ? Math.min(1, 0.15 + (0.85 * v) / hmax) : 0;
-        heat += `<rect x="${34 + k * 36}" y="${6 + di * (128 / Math.max(hm.length, 1))}" width="34" height="${Math.max(128 / Math.max(hm.length, 1) - 0.7, 1)}" rx="1" fill="${op ? EH_RED : 'var(--divider-color)'}" ${op ? `fill-opacity="${op.toFixed(2)}"` : ''}><title>${r.d} ${10 + k}h · ${this._kwh(v)}</title></rect>`;
+        heat += `<rect x="${34 + k * 36}" y="${6 + di * (128 / Math.max(hm.length, 1))}" width="34" height="${Math.max(128 / Math.max(hm.length, 1) - 0.7, 1)}" rx="1" fill="${op ? EH_RED : 'var(--divider-color)'}" ${op ? `fill-opacity="${op.toFixed(2)}"` : ''}><title>${ehEsc(r.d)} ${10 + k}h · ${this._kwh(v)}</title></rect>`;
       });
     });
     for (let k = 0; k < 7; k++) heat += `<text class="svgt" x="${51 + k * 36}" y="146" text-anchor="middle">${10 + k}h</text>`;
@@ -1537,7 +1537,7 @@ export class EnergyHubPanel extends HTMLElement {
     let bars = '<svg class="mini" viewBox="0 0 300 120" role="img" aria-label="Gains">';
     monthly.forEach((m, i) => {
       const h = (m.eur / mmax) * 90;
-      bars += `<rect x="${10 + i * 24}" y="${100 - h}" width="16" height="${h}" rx="3" fill="#639922"><title>${m.m} · ${this._eur(m.eur)}</title></rect><text class="svgt" x="${18 + i * 24}" y="114" text-anchor="middle">${new Date(`${m.m}-01`).toLocaleString(this._hass?.locale?.language || 'en', { month: 'narrow' })}</text>`;
+      bars += `<rect x="${10 + i * 24}" y="${100 - h}" width="16" height="${h}" rx="3" fill="#639922"><title>${ehEsc(m.m)} · ${this._eur(m.eur)}</title></rect><text class="svgt" x="${18 + i * 24}" y="114" text-anchor="middle">${new Date(`${m.m}-01`).toLocaleString(this._hass?.locale?.language || 'en', { month: 'narrow' })}</text>`;
     });
     bars += '</svg>';
     const bd = F.breakdown;
@@ -1701,7 +1701,8 @@ export class EnergyHubPanel extends HTMLElement {
     const excl = Object.entries(d.excluded || {}).map(([e, why]) => `<tr><td>${ehEsc(this._t('excluded'))}</td><td><code class="muted">${ehEsc(e)}</code></td><td class="age">${ehEsc(this._t(`excluded_reason.${why}`))}</td></tr>`).join('');
     if (excl) o += this._box(this._t('excluded'), '', `<table class="roles">${excl}</table>`);
     const size = this._settings?.phone_header || 'normal';
-    o += this._box(this._t('phone_header'), '', `<div class="seg">${['normal', 'tall'].map((v) => `<button class="${v === size ? 'on' : ''}" data-phone="${v}" aria-pressed="${v === size}">${ehEsc(this._t(`phone_${v}`))}</button>`).join('')}</div>`);
+    const phoneDisabled = this._hass?.user?.is_admin ? '' : ' disabled';
+    o += this._box(this._t('phone_header'), '', `<div class="seg">${['normal', 'tall'].map((v) => `<button class="${v === size ? 'on' : ''}" data-phone="${v}" aria-pressed="${v === size}"${phoneDisabled}>${ehEsc(this._t(`phone_${v}`))}</button>`).join('')}</div>`);
     return o;
   }
 
@@ -2345,9 +2346,14 @@ export class EnergyHubPanel extends HTMLElement {
     }
     for (const el of root.querySelectorAll('[data-phone]')) {
       rcOn(el, 'click', async () => {
-        const res = await this._hass.callWS({ type: 'energy_hub/set_phone_header', phone_header: el.dataset.phone });
-        this._settings = { ...this._settings, ...res };
-        this._render();
+        if (!this._hass?.user?.is_admin) return;
+        try {
+          const res = await this._hass.callWS({ type: 'energy_hub/set_phone_header', phone_header: el.dataset.phone });
+          this._settings = { ...this._settings, ...res };
+          this._render();
+        } catch (_err) {
+          // Unauthorized or offline
+        }
       });
     }
     for (const el of root.querySelectorAll('[data-battery]')) {

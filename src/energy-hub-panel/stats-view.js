@@ -368,8 +368,9 @@ export const ehBindStats = (p, root) => {
         const st = ehSelectionFor(p,key);
         action(value,st,key);
         // The page was drawn again: the keyboard goes back to the same control.
-        const scope = key ? root.querySelector(`[data-history="${key}"]`) : root;
-        (scope?.querySelector(`[data-stat-${attr}="${value}"]`) || scope?.querySelector('[data-stat-span].on'))?.focus?.({ preventScroll: true });
+        const escSel = (v) => (globalThis.CSS?.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&'));
+        const scope = key ? root.querySelector(`[data-history="${escSel(key)}"]`) : root;
+        (scope?.querySelector(`[data-stat-${attr}="${escSel(value)}"]`) || scope?.querySelector('[data-stat-span].on'))?.focus?.({ preventScroll: true });
       };
       rcOn(el, 'click', act);
       if (attr === 'bar') rcOn(el, 'keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });

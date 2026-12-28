@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import voluptuous as vol
@@ -12,6 +13,14 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import CONF_USAGES, DOMAIN
 from .journal import ANSWERS
+
+
+def _finite_float(value: Any) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise vol.Invalid("value must be finite")
+    return number
+
 
 DAYS = vol.All(vol.Coerce(int), vol.Range(min=1, max=366))
 
@@ -28,7 +37,7 @@ def _entry(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
     {
         vol.Required("type"): "energy_hub/usages",
         vol.Optional("days", default=7): DAYS,
-        vol.Optional("before"): vol.Coerce(float),
+        vol.Optional("before"): vol.All(vol.Coerce(float), _finite_float),
     }
 )
 @callback
@@ -51,23 +60,28 @@ def ws_set_usages(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
-    {
-        vol.Required("type"): "energy_hub/edit_usages",
-        vol.Exclusive("correct", "edit"): {vol.Required("id"): int, vol.Required("kind"): vol.In(ANSWERS)},
-        vol.Exclusive("delete", "edit"): int,
-        vol.Exclusive("clear", "edit"): True,
-        vol.Exclusive("load", "edit"): {
-            vol.Required("id"): int,
-            vol.Optional("name"): vol.Any(None, vol.All(cv.string, vol.Length(max=60))),
-            vol.Optional("entity"): vol.Any(None, cv.entity_id),
-            vol.Optional("ignored", default=False): bool,
-        },
-        vol.Exclusive("programme", "edit"): {
-            vol.Required("id"): int,
-            vol.Optional("name"): vol.Any(None, vol.All(cv.string, vol.Length(max=60))),
-            vol.Optional("ignored", default=False): bool,
-        },
-    }
+    vol.All(
+        vol.Schema(
+            {
+                vol.Required("type"): "energy_hub/edit_usages",
+                vol.Exclusive("correct", "edit"): {vol.Required("id"): int, vol.Required("kind"): vol.In(ANSWERS)},
+                vol.Exclusive("delete", "edit"): int,
+                vol.Exclusive("clear", "edit"): True,
+                vol.Exclusive("load", "edit"): {
+                    vol.Required("id"): int,
+                    vol.Optional("name"): vol.Any(None, vol.All(cv.string, vol.Length(max=60))),
+                    vol.Optional("entity"): vol.Any(None, cv.entity_id),
+                    vol.Optional("ignored", default=False): bool,
+                },
+                vol.Exclusive("programme", "edit"): {
+                    vol.Required("id"): int,
+                    vol.Optional("name"): vol.Any(None, vol.All(cv.string, vol.Length(max=60))),
+                    vol.Optional("ignored", default=False): bool,
+                },
+            }
+        ),
+        cv.has_at_least_one_key("correct", "delete", "clear", "load", "programme"),
+    )
 )
 @websocket_api.async_response
 async def ws_edit_usages(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:

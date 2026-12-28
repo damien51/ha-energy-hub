@@ -31,7 +31,7 @@ const ehPlan = (p, b, i, hint, compact) => {
     const date = due ? ehBillDay(p, b.next_payment_date, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
     const badge = due ? `<span class="bd-status">${ehEsc(ehInDays(p, b.next_payment_date))}</span>` : '';
     const amount = due ? `<strong>${ehEsc(p._eur(b.next_payment))}</strong><div class="hint">${ehEsc(`${p._t('iv.next')} · ${date}`)}</div>` : next;
-    const progress = counted.map(([, , status]) => `<i class="${status}"></i>`).join('');
+    const progress = counted.map(([, , status]) => `<i class="${ehEsc(status)}"></i>`).join('');
     const confirmed = counted.filter(([, , status]) => status === 'paid').length;
     const details = b.plan_total ? p._t('iv.paid', { a: p._eur(b.plan_paid || 0), b: p._eur(b.plan_total) }) : '';
     const schedule = b.schedule.length ? `<button class="bd-toggle" data-schedule="${i}" aria-expanded="${open}">${ehEsc(p._t('iv.schedule'))}${ehIcon('chevron-right', 17)}</button>
