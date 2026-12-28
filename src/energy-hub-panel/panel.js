@@ -2040,11 +2040,15 @@ export class EnergyHubPanel extends HTMLElement {
       const str = String(text ?? '');
       return str.length > max ? `${str.slice(0, max - 1).trimEnd()}…` : str;
     };
-    const node = (key, x, y, w, h, title, sub, color, icon) => `<g class="node${sel === key ? ' on' : ''}" data-node="${ehEsc(key)}" tabindex="0" role="button"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="var(--card-background-color)" stroke="${color}" stroke-width="${sel === key ? 2.5 : 1.4}"/><circle cx="${x + 20}" cy="${y + h / 2}" r="13" fill="${color}" fill-opacity=".14"/><g transform="translate(${x + 11} ${y + h / 2 - 9}) scale(.75)" style="color:${color}"><path fill="currentColor" d="${EH_ICONS[icon]}"/></g><title>${ehEsc(title)}</title><text class="svgth" x="${x + 40}" y="${y + h / 2 - 3}" style="font-size:12px">${ehEsc(fit(title, w, 7))}</text><text class="svgt" x="${x + 40}" y="${y + h / 2 + 12}" style="font-size:10px">${ehEsc(fit(sub, w, 4.8))}</text></g>`;
+    const node = (key, x, y, w, h, title, sub, color, icon) => `<g class="node${sel === key ? ' on' : ''}" data-node="${ehEsc(key)}" tabindex="0" role="button"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="var(--card-background-color)" stroke="${color}" stroke-width="${sel === key ? 2.5 : 1.4}"/><circle cx="${x + 20}" cy="${y + h / 2}" r="13" fill="${color}" fill-opacity=".14"/><g transform="translate(${x + 11} ${y + h / 2 - 9}) scale(.75)" style="color:${color}"><path fill="currentColor" d="${EH_ICONS[icon]}"/></g><title>${ehEsc(title)}</title><text class="svgth" x="${x + 40}" y="${y + h / 2 - 3}" style="font-size:12px">${ehEsc(fit(title, w, 6.55))}</text><text class="svgt" x="${x + 40}" y="${y + h / 2 + 12}" style="font-size:10px">${ehEsc(fit(sub, w, 4.8))}</text></g>`;
     // DC side on the left: the panels and the DC-coupled batteries feed the inverter
     const dcBottom = 110 + Math.max(dc.length, 0) * 62;
     const busY = Math.max(dcBottom, 150) + 10;
-    const H = busY + 80;
+    // Two meters in a row (#154): the home's between the bus and the grid's, and on the wire that joins them the
+    // consumers that come after the home.
+    const after = (d.consumers || []).filter((c) => c.solar_after_home);
+    const rows = Math.ceil(after.length / 4);
+    const H = busY + 80 + (rows ? 10 + rows * 80 : 0);
     let o = `<svg class="schema" viewBox="0 0 680 ${H}" role="img" aria-label="${ehEsc(this._t('schematic'))}">`;
     o += '<path d="M180 49 H250" stroke="#EF9F27" stroke-width="3"/>';
     for (let i = 0; i < dc.length; i++) o += `<path d="M180 ${135 + i * 62} H215 V60 H250" fill="none" stroke="#EF9F27" stroke-width="3"/>`;
@@ -2054,10 +2058,13 @@ export class EnergyHubPanel extends HTMLElement {
     const acRow = ac.map((b) => [`battery:${b.key}`, b.name, `AC · ${this._num(b.capacity_kwh, 1)} kWh`, EH_TEAL, 'battery-charging']);
     acRow.push(['home', this._t('home'), d.roles?.load_power ? this._t('measured_short') : this._t('computed'), EH_GREEN, 'home-lightning-bolt-outline']);
     acRow.push(['meter', L.meter || this._t('grid'), d.export_limit_kw ? this._t('limit_kw', { v: this._kw(d.export_limit_kw) }) : this._t('grid'), EH_BLUE, 'transmission-tower']);
-    const w = Math.min(160, (640 - 10 * (acRow.length - 1)) / acRow.length);
-    const xs = acRow.map((_r, i) => 20 + i * (w + 10));
-    o += `<path d="M335 78 V${busY}" stroke="#378ADD" stroke-width="3"/><path d="M${Math.min(xs[0] + w / 2, 335)} ${busY} H${Math.max(xs[xs.length - 1] + w / 2, 335)}" stroke="#378ADD" stroke-width="3"/><text class="svgt" x="343" y="${busY - 8}" style="font-size:10px;fill:#185FA5">AC</text>`;
-    for (const x of xs) o += `<path d="M${x + w / 2} ${busY} V${busY + 20}" stroke="#378ADD" stroke-width="3"/>`;
+    if (after.length) acRow.splice(-1, 0, ['home_meter', this._t('home_meter'), this._t('computed'), EH_TEAL, 'meter-electric-outline']);
+    const gap = after.length ? 30 : 0;
+    const w = Math.min(160, (640 - gap - 10 * (acRow.length - 1)) / acRow.length);
+    const xs = acRow.map((_r, i) => 20 + i * (w + 10) + (i === acRow.length - 1 ? gap : 0));
+    const onBus = after.length ? xs.slice(0, -1) : xs;
+    o += `<path d="M335 78 V${busY}" stroke="#378ADD" stroke-width="3"/><path d="M${Math.min(xs[0] + w / 2, 335)} ${busY} H${Math.max(onBus[onBus.length - 1] + w / 2, 335)}" stroke="#378ADD" stroke-width="3"/><text class="svgt" x="343" y="${busY - 8}" style="font-size:10px;fill:#185FA5">AC</text>`;
+    for (const x of onBus) o += `<path d="M${x + w / 2} ${busY} V${busY + 20}" stroke="#378ADD" stroke-width="3"/>`;
     o += node('pv', 20, 24, 160, 50, this._t('solar'), `${(L.strings || []).length} strings${L.units ? ` · ${L.units} ${this._t('panels')}` : ''}`, EH_AMBER, 'solar-panel');
     o += node('inverter', 250, 24, 170, 54, L.inverter || this._t('inverter_cap'), `DC → AC · ${this._kw(d.inverter_max_kw)}`, EH_AMBER, 'flash-outline');
     if (L.forecast) o += node('forecast', 470, 24, 190, 50, this._t('forecast'), L.forecast, '#888780', 'weather-cloudy-alert');
@@ -2067,6 +2074,28 @@ export class EnergyHubPanel extends HTMLElement {
     acRow.forEach(([key, t, s2, c, ic], i) => {
       o += node(key, xs[i], busY + 20, w, 50, t, s2, c, ic);
     });
+    if (after.length) {
+      // Four to a row, so that the names keep their place; the wire goes down to the next rows along the right edge.
+      const grid = xs[xs.length - 1];
+      const tap = grid - (gap + 10) / 2;
+      let wire = `M${grid - gap - 10} ${busY + 45} H${grid} M${tap} ${busY + 45} V${busY + 90}`;
+      let boxes = '';
+      for (let r = 0; r < rows; r++) {
+        const row = after.slice(r * 4, r * 4 + 4);
+        const cw = Math.min(160, (640 - 10 * (row.length - 1)) / row.length);
+        const span = row.length * (cw + 10) - 10;
+        const left = Math.min(Math.max(tap - span / 2, 20), 660 - span);
+        const mids = row.map((_c, i) => left + i * (cw + 10) + cw / 2);
+        const y = busY + 90 + r * 80;
+        const ends = [...mids, r ? 670 : tap, ...(r < rows - 1 ? [670] : [])];
+        wire += ` M${Math.min(...ends)} ${y} H${Math.max(...ends)}${mids.map((x) => ` M${x} ${y} V${y + 20}`).join('')}${r < rows - 1 ? ` M670 ${y} V${y + 80}` : ''}`;
+        row.forEach((c, i) => {
+          const [shades, icon] = ehConsumerBadge(this, c);
+          boxes += node(`consumer:${c.key}`, left + i * (cw + 10), y + 20, cw, 50, c.name, c.import_price != null ? `${this._eur(c.import_price, 4)}/kWh` : this._t('contract_price'), shades[0], icon);
+        });
+      }
+      o += `<path class="after-home" d="${wire}" fill="none" stroke="#378ADD" stroke-width="3"/>${boxes}`;
+    }
     return `${o}</svg>`;
   }
 
@@ -2096,12 +2125,19 @@ export class EnergyHubPanel extends HTMLElement {
     } else if (key === 'home') {
       title = this._t('home');
       body = roles.load_power ? ents([['load_power', roles.load_power]]) : `<div class="hint">${ehEsc(this._t('home_computed'))}</div>`;
+    } else if (key === 'home_meter') {
+      title = this._t('home_meter');
+      body = `<div class="hint">${ehEsc(this._t('home_meter_hint'))}</div>`;
+    } else if (key.startsWith('consumer:')) {
+      const c = (d.consumers || []).find((x) => `consumer:${x.key}` === key);
+      title = c?.name || '';
+      body = `${ents([['power', c?.power], ['energy', c?.energy], ['import_price', c?.price_entity]])}<div class="t3">${ehEsc(this._t('after_home'))}</div>`;
     } else if (key.startsWith('battery:')) {
       const b = d.batteries.items.find((x) => `battery:${x.key}` === key);
       const cfg = (s.batteries || []).find((x) => x.key === b?.key) || {};
       const src = d.sources.find((x) => x.platform === b?.platform);
       title = b ? b.name : '';
-      body = `<div>${src ? Object.entries(src.capabilities).map(([k, v]) => `<span class="cap ${v}">${ehIcon(capIcon[v] || 'minus', 12)}${ehEsc(this._t(`cap.${k}`))}</span>`).join('') : ''}</div>${ents([['soc', cfg.soc], ['power', cfg.power]])}<div class="t3">${ehEsc(this._t(`coupling.${b?.coupling}`))} · ${this._num(b?.capacity_kwh, 1)} kWh · ${ehEsc(this._t('reserve', { v: `${this._num(b?.reserve, 0)} %` }))}${cfg.cells ? ` · ${this._t('n_cells', { n: cfg.cells })}` : ''}</div>`;
+      body = `<div>${src ? Object.entries(src.capabilities).map(([k, v]) => `<span class="cap ${v}">${ehIcon(capIcon[v] || 'minus', 12)}${ehEsc(this._t(`cap.${k}`))}</span>`).join('') : ''}</div>${ents([['soc', cfg.soc], ['power', cfg.power], ['charge_power', cfg.charge_power], ['discharge_power', cfg.discharge_power]])}<div class="t3">${ehEsc(this._t(`coupling.${b?.coupling}`))} · ${this._num(b?.capacity_kwh, 1)} kWh · ${ehEsc(this._t('reserve', { v: `${this._num(b?.reserve, 0)} %` }))}${cfg.cells ? ` · ${this._t('n_cells', { n: cfg.cells })}` : ''}</div>`;
     }
     return `<div class="nodedetail"><div class="a1">${ehEsc(title)}</div>${body}</div>`;
   }
@@ -2475,7 +2511,8 @@ export class EnergyHubPanel extends HTMLElement {
       };
       rcOn(el, 'click', pick);
       rcOn(el, 'keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') pick();
+        // Space would scroll the page as well
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
       });
     }
     for (const el of root.querySelectorAll('[data-snip]')) {
