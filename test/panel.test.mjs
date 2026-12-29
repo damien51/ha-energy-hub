@@ -30,7 +30,7 @@ const context = {
   setTimeout,
 };
 vm.createContext(context);
-vm.runInContext(`${source}\nthis.e = { ehEsc, ehIcon, EH_I18N, EH_ICONS, EH_LANGS, EH_TABS, EnergyHubPanel, ENERGY_HUB_PANEL_VERSION };`, context);
+vm.runInContext(`${source}\nthis.e = { ehEsc, ehIcon, EH_I18N, EH_ICONS, EH_LANGS, EH_TABS, EnergyHubPanel, ENERGY_HUB_PANEL_VERSION, ehHoldScroll };`, context);
 const E = context.e;
 // The language files the panel fetches, loaded up front
 const I18N_DIR = new URL('../custom_components/energy_hub/frontend/i18n/', import.meta.url);
@@ -303,7 +303,20 @@ test('DC / AC layout: two meters in a row, and between them the consumers that c
   p._node = 'consumer:c1';
   assert.match(p._nodeDetail(), /Wallbox.*sensor\.c1.*solar after the home/s);
   p._node = 'home';
+  const home = () => { const svg = p._schematic(); return svg.slice(svg.indexOf('>Home meter<')).match(/>(computed|measured)</)[1]; };
+  p._data.roles = { ...p._data.roles, load_power: undefined };
   assert.match(p._nodeDetail(), /Home meter.*not read/s);
+  assert.equal(home(), 'computed');
+  // A sensor gives the consumption: measured, and not said unread (#165)
+  p._data.roles.load_power = 'sensor.load';
+  assert.equal(home(), 'measured');
+  assert.match(p._nodeDetail(), /sensor\.load/);
+  assert.doesNotMatch(p._nodeDetail(), /not read/);
+  // The export limit is no limit of the connection: in the details of the grid, not on its box
+  p._data.export_limit_kw = 10;
+  assert.doesNotMatch(p._schematic(), /10(\.0)? kW</);
+  p._node = 'meter';
+  assert.match(p._nodeDetail(), /Export limit · 10(\.0)? kW/);
   p._node = 'after_meter';
   assert.match(p._nodeDetail(), /Controllable loads.*less what the home bought/s);
 });
@@ -1208,4 +1221,29 @@ test('compact flow: the button of the whole list, past eight devices', () => {
   p._showAllLoads = true;
   assert.equal(tiles(p._flow(true)), 12);
   assert.match(p._flow(true), /data-loads-toggle aria-expanded="true">Fewer devices</);
+});
+
+test('a page made shorter at its end keeps its length until it is scrolled up', () => {
+  let room = null;
+  const node = { style: {}, setAttribute() {}, get offsetHeight() { return parseInt(this.style.height, 10) || 0; }, remove() { room = null; } };
+  context.document = { ...context.document, createElement: () => node };
+  let page = 1000;
+  const sc = { clientHeight: 400, get scrollHeight() { return Math.max(400, page + (room?.offsetHeight ?? 0)); }, querySelector: () => room, append: (n) => { room = n; } };
+  const held = (...a) => { E.ehHoldScroll(sc, ...a); return room?.offsetHeight ?? 0; };
+  assert.equal(held(600), 0, 'the end of the page: nothing is missing');
+  assert.equal(held(620, true), 0, 'the elastic edge of Safari adds nothing');
+  page = 900;
+  assert.equal(held(600), 100);
+  assert.equal(held(600), 100, 'the same at the next redraw');
+  assert.equal(held(630, true), 100, 'a scroll never makes it larger');
+  assert.equal(held(560, true), 60);
+  assert.equal(held(500, true), 0);
+  assert.equal(room, null);
+});
+
+test('opening every offer leaves its line in place: the first ones are under it, not above', () => {
+  const box = panel()._comparator();
+  const [all, first] = [box.indexOf('<details class="fn-all"'), box.indexOf('<div class="fn-top">')];
+  assert.ok(all > 0 && first > box.indexOf('</details>', all));
+  assert.match(source, /\.fn-all\[open\]\+\.fn-top\{display:none\}/);
 });

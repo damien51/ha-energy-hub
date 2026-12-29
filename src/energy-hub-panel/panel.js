@@ -15,7 +15,7 @@ import { ehBindInvoices, ehInvoices } from "./invoices-view.js";
 import { ehBindStats, ehDayOf, ehSpell } from "./stats-view.js";
 import { ehAppliances, ehBindUsages, ehLoadUsages, ehUsages, ehCompactFlow, ehConsumerBadge, ehDisplayName, ehMeasure, ehDeviceList, ehSolarNumber, ehSolarProfile, ehFeature, ehSolarEnergy, ehBindSolar } from "./usages-view.js";
 import { ENERGY_HUB_PHONE_CSS } from "./phone.js";
-import { rcMorph, rcOn } from "./in-place-redraw.js";
+import { rcMorph, rcOn, ehHoldScroll } from "./in-place-redraw.js";
 
 // Contrast (ha-* charter: soft-shadowed cards): the cards stand out from the page and their rows from the cards, in a
 // light theme (deeper soft shadow, rows tinted from the text colour) as in a dark one (cards raised a step with a thin
@@ -1575,7 +1575,7 @@ export class EnergyHubPanel extends HTMLElement {
     const more = `${this._t('comparator')} (${ranked.length})`;
     return this._box(this._t('comparator'),this._t('total_year'),`<div class="verdict">${ehEsc(verdict)}</div>
       <div class="hint">${ehEsc(this._t('comparator_hint',{v:this._kwh(C.kwh)}))}${C.scale>1.05?' · '+ehEsc(this._t('scaled',{n:C.days})):''}</div>${stale}
-      <div class="fn-top">${summary}</div><details class="fn-all" data-ui-open="offers"${this._uiOpen?.has('offers')?' open':''}><summary>${ehEsc(more)}</summary>${ranked.map(r=>offer(r,true)).join('')}<div class="hint">${notes.map(ehEsc).join(' ')}</div></details>`);
+      <details class="fn-all" data-ui-open="offers"${this._uiOpen?.has('offers')?' open':''}><summary>${ehEsc(more)}</summary>${ranked.map(r=>offer(r,true)).join('')}<div class="hint">${notes.map(ehEsc).join(' ')}</div></details><div class="fn-top">${summary}</div>`);
   }
 
   _finances() {
@@ -2065,8 +2065,8 @@ export class EnergyHubPanel extends HTMLElement {
     if (L.forecast) o += '<path d="M470 49 H420" fill="none" stroke="var(--secondary-text-color)" stroke-dasharray="3 3"/>';
     // AC side below: AC-coupled batteries, the home and the meter on one bus
     const acRow = ac.map((b) => [`battery:${b.key}`, b.name, `AC · ${this._num(b.capacity_kwh, 1)} kWh`, EH_TEAL, 'battery-charging']);
-    acRow.push(['home', this._t(after.length ? 'home_meter' : 'home'), d.roles?.load_power && !after.length ? this._t('measured_short') : this._t('computed'), EH_GREEN, 'home-lightning-bolt-outline']);
-    acRow.push(['meter', after.length ? this._t('grid_meter') : L.meter || this._t('grid'), d.export_limit_kw ? this._t('limit_kw', { v: this._kw(d.export_limit_kw) }) : (after.length && L.meter) || this._t('grid'), EH_BLUE, 'transmission-tower']);
+    acRow.push(['home', this._t(after.length ? 'home_meter' : 'home'), d.roles?.load_power ? this._t('measured_short') : this._t('computed'), EH_GREEN, 'home-lightning-bolt-outline']);
+    acRow.push(['meter', after.length ? this._t('grid_meter') : L.meter || this._t('grid'), (after.length && L.meter) || this._t('grid'), EH_BLUE, 'transmission-tower']);
     if (after.length) acRow.splice(-1, 0, ['after_meter', this._t('after_meter'), this._t('computed'), EH_TEAL, 'meter-electric-outline']);
     // Room for the wire between the three meters, the last ones of the row.
     const wires = after.length ? 40 : 0;
@@ -2131,11 +2131,11 @@ export class EnergyHubPanel extends HTMLElement {
       body = `<div>${capsOf('forecast')}</div>${ents([['forecast_power', roles.forecast_power], ['forecast_energy_today', roles.forecast_energy_today]])}`;
     } else if (key === 'meter') {
       title = d.layout?.meter || this._t('grid');
-      body = `<div>${capsOf('meter')}</div>${ents([['grid_power', roles.grid_power], ['grid_import_energy', roles.grid_import_energy], ['grid_export_energy', roles.grid_export_energy]])}`;
+      body = `<div>${capsOf('meter')}</div>${ents([['grid_power', roles.grid_power], ['grid_import_energy', roles.grid_import_energy], ['grid_export_energy', roles.grid_export_energy]])}${d.export_limit_kw ? `<div class="t3">${ehEsc(this._t('export_limit'))} · ${ehEsc(this._kw(d.export_limit_kw))}</div>` : ''}`;
     } else if (key === 'home') {
       const cascade = (d.consumers || []).some((c) => c.solar_after_home);
       title = this._t(cascade ? 'home_meter' : 'home');
-      body = (cascade ? `<div class="hint">${ehEsc(this._t('home_meter_hint'))}</div>` : '') + (roles.load_power ? ents([['load_power', roles.load_power]]) : `<div class="hint">${ehEsc(this._t('home_computed'))}</div>`);
+      body = (cascade && !roles.load_power ? `<div class="hint">${ehEsc(this._t('home_meter_hint'))}</div>` : '') + (roles.load_power ? ents([['load_power', roles.load_power]]) : `<div class="hint">${ehEsc(this._t('home_computed'))}</div>`);
     } else if (key === 'after_meter') {
       title = this._t('after_meter');
       body = `<div class="hint">${ehEsc(this._t('after_meter_hint'))}</div>`;
@@ -2267,9 +2267,12 @@ export class EnergyHubPanel extends HTMLElement {
     this._drawn = html;
     const scroll = this.shadowRoot.querySelector('.scroll');
     const top = scroll?.scrollTop || 0;
+    // Safari scrolls past the end for a moment, on its elastic edge.
+    const end = scroll ? scroll.scrollHeight - scroll.clientHeight : 0;
     const sameTab = soft && this.shadowRoot.querySelector('.tab.on')?.dataset?.tab === this._tab;
     const subtab = () => JSON.stringify(this.shadowRoot.querySelector('.subtab.on')?.dataset ?? null);
     const subBefore = subtab();
+    const tabBefore = this.shadowRoot.querySelector('.tab.on')?.dataset?.tab;
     // Keyboard on today's chart: keep the focus on it through the 30-second refresh (#81).
     const chartFocus = this.shadowRoot.activeElement?.classList?.contains('hit');
     const solarFocus = this.shadowRoot.activeElement?.classList?.contains('pv-profile');
@@ -2279,9 +2282,12 @@ export class EnergyHubPanel extends HTMLElement {
     const hourFocus = this.shadowRoot.activeElement?.dataset?.uiHour;
     rcMorph(this.shadowRoot, html);
     const sc = this.shadowRoot.querySelector('.scroll');
+    const stays = tabBefore === this._tab && subtab() === subBefore;
+    ehHoldScroll(sc, stays ? Math.min(top, end) : 0);
     // Written only when it moved: Safari ends a flick of the finger at any write, even of the same value.
     if (sc.scrollTop !== top) sc.scrollTop = top;
     rcOn(sc, 'scroll', () => {
+      ehHoldScroll(sc, sc.scrollTop, true);
       // Folded, the banner leaves below it the height it lost (its margin-bottom), so the page never moves nor changes
       // length: otherwise the browser corrects the scroll, crosses the threshold again, and the banner folds and unfolds
       // without end. It folds once that height is scrolled past, which leaves no gap under it.
