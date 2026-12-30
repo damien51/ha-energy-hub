@@ -137,10 +137,15 @@ export class EnergyHubPanel extends HTMLElement {
 
   async _connect(quiet = false) {
     try {
+      // Asked with the snapshot, not after it: the first drawing waits for both, or the Overview would show its detailed
+      // flow for a moment before the compact one chosen in the settings.
+      const asked = this._hass.callWS({ type: 'energy_hub/settings' });
+      asked.catch(() => {}); // Told below, once the subscription has answered
       const subPromise = this._hass.connection.subscribeMessage(
         (data) => {
           if (this.isConnected === false) return;
           this._data = data;
+          if (!this._settings) return;
           // The uses are read again with each snapshot: drawn once, when both are there.
           if (this._tab === 'usages' && this._usages && this._hass?.user?.is_admin) ehLoadUsages(this);
           else {
@@ -156,7 +161,7 @@ export class EnergyHubPanel extends HTMLElement {
         unsub?.();
         return;
       }
-      const settings = await this._hass.callWS({ type: 'energy_hub/settings' });
+      const settings = await asked;
       if (this.isConnected === false) return;
       this._settings = settings;
       this._render();
@@ -222,6 +227,10 @@ export class EnergyHubPanel extends HTMLElement {
 
   get _locale() {
     return this._hass?.locale?.language || this._hass?.language || 'en';
+  }
+
+  get _compactFlow() {
+    return this._uiCompact ?? (this._settings?.flow_view === 'compact');
   }
 
   _t(path, params = {}, fallback = null) {
@@ -815,7 +824,7 @@ export class EnergyHubPanel extends HTMLElement {
   }
 
   _flowCard(homeFlow) {
-    const detailed = !this._uiCompact;
+    const detailed = !this._compactFlow;
     const title = ehEsc(this._t('energy_flow'));
     const mode = this._t(detailed ? 'ui.compact' : 'ui.detailed');
     const tool = `<button type="button" class="ui-mode" data-ui-mode title="${ehEsc(mode)}" aria-label="${ehEsc(mode)}">${ehIcon(detailed ? 'minus' : 'plus', 18)}</button>`;
@@ -825,7 +834,7 @@ export class EnergyHubPanel extends HTMLElement {
   }
 
   _overview() {
-    const detailed = !this._uiCompact;
+    const detailed = !this._compactFlow;
     const visible = new Set(ehTabs(this._data, this._hass?.user?.is_admin).map(([k]) => k));
     const card = (tab, html) => {
       if (!html) return '';
@@ -1775,9 +1784,21 @@ export class EnergyHubPanel extends HTMLElement {
     o += this._box(this._t('quality_24h'), this._t('quality_hint'), this._quality());
     const excl = Object.entries(d.excluded || {}).map(([e, why]) => `<tr><td>${ehEsc(this._t('excluded'))}</td><td><code class="muted">${ehEsc(e)}</code></td><td class="age">${ehEsc(this._t(`excluded_reason.${why}`))}</td></tr>`).join('');
     if (excl) o += this._box(this._t('excluded'), '', `<table class="roles">${excl}</table>`);
-    const size = this._settings?.phone_header || 'normal';
-    const phoneDisabled = this._hass?.user?.is_admin ? '' : ' disabled';
-    o += this._box(this._t('phone_header'), '', `<div class="seg">${['normal', 'tall'].map((v) => `<button class="${v === size ? 'on' : ''}" data-phone="${v}" aria-pressed="${v === size}"${phoneDisabled}>${ehEsc(this._t(`phone_${v}`))}</button>`).join('')}</div>`);
+    const disabled = this._hass?.user?.is_admin ? '' : ' disabled';
+    const choiceBox = (title, attr, current, options) =>
+      this._box(
+        this._t(title),
+        '',
+        `<div class="seg">${options.map(([v, label]) => `<button class="${v === current ? 'on' : ''}" data-${attr}="${v}" aria-pressed="${v === current}"${disabled}>${ehEsc(this._t(label))}</button>`).join('')}</div>`,
+      );
+    o += choiceBox('energy_flow', 'flow-view', this._settings?.flow_view || 'detailed', [
+      ['detailed', 'ui.detailed'],
+      ['compact', 'ui.compact'],
+    ]);
+    o += choiceBox('phone_header', 'phone', this._settings?.phone_header || 'normal', [
+      ['normal', 'phone_normal'],
+      ['tall', 'phone_tall'],
+    ]);
     return o;
   }
 
@@ -2453,7 +2474,7 @@ export class EnergyHubPanel extends HTMLElement {
       this.shadowRoot.querySelector('[data-loads-toggle]')?.focus({ preventScroll: true });
     });
     rcOn(root.querySelector('[data-ui-mode]'), 'click', () => {
-      this._uiCompact = !this._uiCompact;
+      this._uiCompact = !this._compactFlow;
       this._render();
       this.shadowRoot.querySelector('[data-ui-mode]')?.focus({ preventScroll: true });
     });
@@ -2491,18 +2512,25 @@ export class EnergyHubPanel extends HTMLElement {
         this._setTab(el.dataset.tab);
       });
     }
-    for (const el of root.querySelectorAll('[data-phone]')) {
-      rcOn(el, 'click', async () => {
-        if (!this._hass?.user?.is_admin) return;
-        try {
-          const res = await this._hass.callWS({ type: 'energy_hub/set_phone_header', phone_header: el.dataset.phone });
-          this._settings = { ...this._settings, ...res };
-          this._render();
-        } catch (_err) {
-          // Unauthorized or offline
-        }
-      });
-    }
+    const bindSetting = (selector, type, key, read, after) => {
+      for (const el of root.querySelectorAll(selector)) {
+        rcOn(el, 'click', async () => {
+          if (!this._hass?.user?.is_admin) return;
+          try {
+            const res = await this._hass.callWS({ type, [key]: read(el) });
+            this._settings = { ...this._settings, ...res };
+            after?.();
+            this._render();
+          } catch (_err) {
+            // Unauthorized or offline
+          }
+        });
+      }
+    };
+    bindSetting('[data-phone]', 'energy_hub/set_phone_header', 'phone_header', (el) => el.dataset.phone);
+    bindSetting('[data-flow-view]', 'energy_hub/set_flow_view', 'flow_view', (el) => el.dataset.flowView, () => {
+      this._uiCompact = null;
+    });
     for (const el of root.querySelectorAll('[data-battery]')) {
       rcOn(el, 'click', () => {
         this._battery = el.dataset.battery;
